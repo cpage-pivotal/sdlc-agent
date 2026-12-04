@@ -544,7 +544,17 @@ Planned:
   - `VoiceAlertService`: reads `agents/manifest.json` (actor → character, each alert's lines with their text and clip) and plays queued alert clips. For each character and alert it picks a line at random without repeating the last one (a shuffle bag), and shows the line's text as the speaking bubble. It unlocks audio on first user gesture and has a mute toggle.
   - The `approver` actor has no character: the UI shows the signed-in user's GitHub avatar.
 - State: `RunStore` with signals fed by `EventSource`.
-- The visual direction comes from the chosen design proposal (section E).
+- The visual direction is "Studio flow" (section E):
+  - Theme: an M3 theme from its palette (page `#F4F2F7`, stage plum `#2B1E3A`, marigold `#F2B33D`, done mint `#7FD6AE`) and its fonts (Bricolage Grotesque headings, Inter body, JetBrains Mono code).
+  - `PipelineStageMapComponent` draws the cast as the graph's nodes on the stage. Each edge carries a pill naming the hand-off that crossed it last (plan, commit, finding, clear, dev URL), and the round-1 loop-back is drawn too.
+  - **Fit text to its container:** on the canvas, the SVG speech bubble and edge pills have fixed sizes, and longer text spills out of them. Build the bubbles and pills as HTML placed over the SVG (or measure the text), so the text sets the size; wrap long lines in the bubble.
+  - Below the stage go the "Who told whom" log and the "On stage now" panel. The Approval screen opens with the chain of hand-offs.
+  - **Context meter:** an arc around each ACP agent's avatar shows the latest `contextUsed / contextSize` from that actor's `usage` events, with the percentage in a badge. It turns marigold from 70% and stays empty until the agent's first `usage`.
+    - The `RunStore` keeps the latest value per actor, never a sum. A drop is a compaction, so show it as one.
+    - S.A.N.T.A. (triage) has no meter, because triage runs on the orchestrator's `ChatModel` and sends no `acp.usage`.
+    - The "On stage now" panel repeats the active agent's meter as a bar.
+    - Frontend only: the events are already in the run's log.
+  - **Expand "What changed":** a toggle on the Approval screen (`aria-pressed`, Expand / Collapse) makes the diff fill the window, with the other panels hidden and the diff's height limit lifted. Esc closes it. Collapsed, the diff shows its first lines with a hint to expand.
 
 **Assets** (`tools/media/`, run locally, not on CF). **Status (2026-12-04): built and generated in step 6.** As built:
 - The cast, in `agents.json`: each character's name, title, the actors it speaks for, persona, avatar subject and likeness reference, TTS voice (with alternates for auditions) and style, and **four lines per alert** it raises.
@@ -629,14 +639,43 @@ Planned:
 
   Probe before step 9: create the instance, bind it, then `cf ssh` and check `df -h`, `ls -ld` and `VCAP_SERVICES`.
 
-### E. UI design proposals (Claude Design)
+### E. UI design proposals (Design artifact)
 
-Before building the Angular UI, generate 3 contrasting proposals for the Run theater and Approval screens with `/design`. The directions:
+Before building the Angular UI, make 3 contrasting proposals for the Run theater and Approval screens. The directions:
 1. "mission control": dark, telemetry.
 2. "studio stage": avatars on a stage, speech bubbles.
 3. "transit map": the pipeline as a line map with agents as trains.
 
-All three use the same mock run data and avatar placeholders. The user picks one, and its tokens and layout drive the Angular build. Note: the `claude_design` MCP server failed to connect this session (403). Run `/design-login` before this step.
+All three use the same mock run data and the cast's real avatars. The user picks one, and its tokens and layout drive the Angular build.
+
+**Status (2026-12-04): done. The user chose "Studio flow"** (row 4 of the canvas, described below). Its artboards are the reference for step 8.
+- **Tool change.** The proposals are a Design artifact (canvas) made from the account's Design type, not standalone Claude Design (`/design`). Standalone Claude Design closes on 2026-12-14; its designs then become read-only, and its chats and comments are deleted. `/design-login` signs in to the standalone site only.
+- Canvas: "SDLC Agent UI proposals", https://claude.ai/artifact/6dq6rRLvP368J1ThP87FU3 (private). It has one row per direction, each with a Run theater and an Approval artboard, 1440 wide and fluid. The Approval artboards can be played: the decision buttons and the diff view switch work.
+- The mock run:
+  - `acme/shop` #42 "Rate-limit the checkout API", run `k7q2m9x4p1za`;
+  - round 1: Kirti all clear with a non-blocking note (STD-014), and David raises HIGH SEC-021 (rate-limit key read from `X-Forwarded-For`), which loops back to the coder;
+  - round 2: DaShaun applies the fix, Kirti is clear, and David is reviewing (the theater's moment);
+  - approval: deployed to dev as `sdlc-k7q2m9x4p1za`, with S.A.N.T.A.'s `awaiting_approval` line.
+  - Speech text comes from `manifest.json`.
+- Each direction's palette and type, for the Angular M3 theme:
+  - mission control: ground `#0A0E13`, surfaces `#111821`, active cyan `#4CC9F0`, done teal `#2DD4BF`, findings amber `#FFB020`; IBM Plex Sans and Mono;
+  - studio stage: page `#F4F2F7`, stage plum `#2B1E3A`, spotlight marigold `#F2B33D`; Bricolage Grotesque and Inter;
+  - transit map: ink `#14181D`, one line color per role (coder/main blue `#1660D9`, security orange `#D9480F`, standards teal `#0B7A75`, deployer purple `#6741D9`), board amber `#FFC233`; Barlow and Barlow Condensed.
+- **User feedback (2026-12-04):**
+  - The transit map ties each avatar to its agent most clearly, but its palette and fonts are disliked and the transit idea feels forced.
+  - Studio stage has the preferred palette and fonts, but it shows poorly how information flows between the agents.
+  - Mission control shows that flow well.
+- **Fourth direction, "Studio flow"** (row 4 of the canvas), combining what the user liked:
+  - studio stage's palette and fonts;
+  - each avatar is its agent's node in the pipeline graph, drawn on the plum stage;
+  - each edge is labeled with what passes along it (plan, commit, finding, clear, dev URL), the round-1 loop-back included;
+  - a "who told whom" log (from → to, kind, content);
+  - an "on stage now" panel with the active tool call and plan;
+  - the Approval screen opens with the chain of hand-offs that led to the user.
+- **Scope decisions (2026-12-04), now reflected in the Studio flow artboards:**
+  - **No "Since round 1" diff view.** `/diff` stays as it is: the base against the commit up for approval.
+  - **No per-agent token totals, and no token count in the header.** ACP's `usage_update` gives how full the context is (`contextUsed` / `contextSize`) as a running total for the session that can drop when the agent compacts; it doesn't give tokens spent. Cost is optional and most agents don't send it, and triage runs on the orchestrator's `ChatModel`, which reports its own token counts. Instead: a **context meter** per agent.
+  - **"What changed" can be expanded** to fill the window, for scanning a large change.
 
 ### F. Upstream: the A2A gaps in Spring AI Agent and spring-ai-a2a
 
@@ -758,9 +797,13 @@ All three use the same mock run data and avatar placeholders. The user picks one
    - Still not covered: a streamed call that the host refuses (401) still waits out the stage's timeout (F, found in 3c). The wire tests check the refusal with a plain JSON-RPC call.
 5. ✅ C. cloud-foundry-mcp `pushApplicationFromSource` (done) and its vars follow-up for `sdlc-deployer` (done 2026-12-04; the network policy waits for step 9); B. the broker target (done).
 6. ✅ Media scripts, then generate avatars and voice lines (done 2026-12-04). The scripts, the roster and the three new alerts (`change_ready`, `changes_requested`, `rejected`) are done; the voices were chosen by audition and the 72 lines generated (MP3, 2–7 s each, 2.5 MB in all); the five avatars picked from candidates (S.A.N.T.A.'s redone from a cyborg reference image).
-7. E. Design proposals, then the user's choice.
+7. ✅ E. Design proposals, then the user's choice (2026-12-04): made as a Design artifact, and the user chose "Studio flow" (see E).
 8. Angular UI per the chosen design.
 9. Probe block storage, the JDK toolchain and C2C TLS. Then deploy the four apps (the broker and cloud-foundry-mcp are already up), and do an end-to-end run.
+   - **Watch compaction in the end-to-end run** (decided 2026-12-04: watch before changing anything).
+     - Neither acp-spring nor the hosts compact; goose and codex do it themselves. The hosts set neither `GOOSE_AUTO_COMPACT_THRESHOLD` nor `GOOSE_CONTEXT_LIMIT`, so goose runs on its defaults and may not know the real context size of the model behind Tanzu AI Models. Whether codex compacts in ACP mode is unknown.
+     - In a long review loop, note whether the context meter drops (a compaction) and whether the coder's NAMED session loses track of the plan or earlier rounds.
+     - Only if it does: set `GOOSE_CONTEXT_LIMIT` (and the threshold) in the coder's and deployer's `env`, or restate the plan in each round's prompt.
 10. Upstream: G (acp-spring PR), then F (proposal to Spring AI Agent). H when convenient.
 
 ## Verification
