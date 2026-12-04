@@ -8,14 +8,12 @@ spring:
     password: ${SDLC_DB_PASSWORD:sdlc}
 
   ai:
-    # Triage's chat model, OpenAI-compatible. The orchestrator runs no ACP agent, so acp-spring (and
-    # its TanzuAiEnvironmentPostProcessor, which reads the Tanzu AI Models binding on the hosts) is not
-    # on its classpath.
-    # TODO(3f, with triage): map the bound Tanzu AI Models service to spring.ai.openai.* (api_key, and the base URL
-    # one segment below api_base that the binding's config_url names), as the hosts' post-processor does.
+    # Triage's chat model, OpenAI-compatible. On CF a bound Tanzu AI Models service fills these in
+    # (triage.TanzuAiModels); OPENAI_API_KEY wins over it. Without either, triage uses the ticket as written.
+    # The OpenAI SDK's base URL ends with the API version.
     openai:
       api-key: ${OPENAI_API_KEY:unset}
-      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
 
   mvc:
     async:
@@ -35,6 +33,26 @@ sdlc:
     broker-systems: github
   github:
     api-url: https://api.github.com
+  # The agent hosts, reached over A2A with the user's token. A call's timeout covers an agent turn (the harness
+  # allows 15 minutes) plus the clone, the toolchain, and for the deployer the build and the staging (up to 15).
+  # With more than one instance, a run is pinned to <index>.<host> (CF internal routes only).
+  hosts:
+    coder:
+      url: ${SDLC_CODER_URL:http://localhost:8081}
+      timeout: 40m
+      instances: ${SDLC_CODER_INSTANCES:1}
+    reviewer:
+      url: ${SDLC_REVIEWER_URL:http://localhost:8082}
+      timeout: 25m
+      instances: ${SDLC_REVIEWER_INSTANCES:1}
+    deployer:
+      url: ${SDLC_DEPLOYER_URL:http://localhost:8083}
+      timeout: 45m
+      instances: ${SDLC_DEPLOYER_INSTANCES:1}
+  pipeline:
+    # How many times the reviewers may send a change back before it goes to the approver anyway
+    max-review-rounds: 3
+    draft-pull-requests: false
 
 broker:
   base-url: ${BROKER_BASE_URL:}

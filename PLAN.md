@@ -262,7 +262,7 @@ Original scope:
 - Answers to the 3c questions:
   - The SDK does **not** serialize two tasks of one `contextId`: they run at the same time, so the parallel reviewers can share the pipeline's.
   - `ClientCallInterceptor`s **do** apply on the streaming path (`JSONRPCTransport.sendMessageStreaming` applies them; the wire test's streamed calls carry the user).
-  - The remote timeout is still the orchestrator's to set per host (3f).
+  - The remote timeout is the orchestrator's to set per host: done in 3f (`sdlc.hosts.<role>.timeout`).
 - Found along the way:
   - The SDK's `DefaultRequestHandler.Builder` sets test-oriented waits for a blocking `SendMessage`: 5 s for the agent (after which it answers with the task still `working`, and a non-streaming `A2ANativeRemoteAgent` waits forever) and 2 s for its own event consumer, whose graceful close alone takes ~1.5 s. The bridge sets them by reflection (no setter): `a2a.server.blocking-timeout` and the SDK's production default of 5 s. Even so a blocking call costs ~1.5–3 s more than a streamed one, so the orchestrator should stream.
   - A streamed call's errors (an HTTP 401, a JSON-RPC error) go to the A2A client's streaming error handler, which `A2ANativeRemoteAgent` doesn't set, so the run fails only when its timeout expires. A blocking call fails at once. Upstream item in F; until then the orchestrator should check the user's token before a run.
@@ -292,7 +292,7 @@ Original scope:
 - **Not used:**
   - `spring-ai-a2a` 0.4.0 (server). Its `MessageController` answers the streaming methods with `UnsupportedOperationError`. It always passes `UnauthenticatedUser` (a TODO in its source). It serves one card and executor at `/`. Its auto-configuration activates whenever `ChatClient` is on the classpath, so exclude it if it ever comes in transitively.
   - `spring-ai-agent-utils-a2a` 0.14.0. It is a text-only `ChatClient` subagent tool that blocks for 60 s, on the older `io.a2a` 0.3.x SDK line.
-- **Verified in 3c** (status above): two tasks of one `contextId` run at the same time; `ClientCallInterceptor`s apply on the streaming path. Still to do in 3f: `A2ANativeRemoteAgent`'s default timeout is 5 min, so set it per host above the harness turn timeout (15 min) plus clone and build time.
+- **Verified in 3c** (status above): two tasks of one `contextId` run at the same time; `ClientCallInterceptor`s apply on the streaming path. `A2ANativeRemoteAgent`'s default timeout is 5 min; since 3f each host has its own (coder 40 min, reviewer 25, deployer 45), above the harness turn timeout (15 min) plus clone and build time.
 
 **`sdlc-host`** packages, under `org.tanzu.sdlc.host`:
 
@@ -347,7 +347,7 @@ Original scope:
   - `BitsTokens` + `BitsController` serve `GET /bits/<token>` once, before it expires (`sdlc.deploy.bits-ttl`, 30 min). The token is revoked when the turn ends. The URL is built from `sdlc.deploy.bits-base-url` (`SDLC_BITS_BASE_URL`, the internal route).
   - `DeployerAgent` gives one goose turn: decide whether the app is deployable; if so, `pushApplicationFromSource` named `DevApps.name` = `dev-<repo, ≤20>-<runId, ≤12>`, lower case (shortened so random routes stay under DNS limits).
   - `Teardown` deletes that app through the CF v3 API with the user's `cloud-foundry` delegation. With no `sdlc.deploy.cf-api-url` (`CF_API_URL`), it only logs.
-- `sdlc-contract` (a new module; records only, jspecify): `Repo`, `Plan`, `ImplementRequest`, `ReviewFeedback`, `ChangeSummary`, `ReviewKind`, `ReviewRequest`, `Severity` (`blocking()` = HIGH or worse), `Finding`, `ReviewReport`, `DeployRequest` and `DeployResult`. `ReviewVerdict`, `ApprovalPacket` and `ApprovalDecision` are orchestrator-side and come in 3f.
+- `sdlc-contract` (a new module; records only, jspecify): `Repo`, `Plan`, `ImplementRequest`, `ReviewFeedback`, `ChangeSummary`, `ReviewKind`, `ReviewRequest`, `Severity` (`blocking()` = HIGH or worse), `Finding`, `ReviewReport`, `DeployRequest` and `DeployResult`. `ReviewVerdict`, `ApprovalPacket` and `ApprovalDecision` are orchestrator-side (`pipeline`, built in 3f): the hosts never see them.
 - Config: `application.yaml` disables client terminals and sets `environment.inherit: false`.
 - Tests (66 in the host, 5 in the contract):
   - **`CoderSessionWireTests`** uses `A2ARemoteAgent` with `BearerForwarding`, a RANDOM_PORT host, a `ScriptedAcpAgent` (`@TestBean AgentConnector`), a test `JwtDecoder` and a bare git origin. It shows:
@@ -409,7 +409,7 @@ Original scope:
   - The standards reviewer applies only the organization's rules (`org-standards` skill), the same for every repository. A repository's own conventions are its owners' and its build's to enforce. Findings cite a rule ID (`Finding.rule`), and each `ReviewReport` lists the skills and the commit of each (`SkillVersion`) that it applied.
   - The harness installs skills into the clone (`.agents/skills/`). `workspace.InstalledSkills` keeps them out of the coder's commit (`.git/info/exclude`), keeps them across checkouts, and keeps them out of the deployer's source zip.
   - Agents read a repository's own instruction files too (`AGENTS.md`, `.agents/`, …). The host reports each one a change touches as a non-blocking security finding (`SDLC-AGENT-001`), whatever the reviewer says.
-  - **To do in the orchestrator:** the PR description and the approval packet show the rule IDs of the findings and the skills versions the reviews applied ("Reviewed against org-standards@8ae7aaf85bd1").
+  - **Done in the orchestrator (3f):** the PR description and the approval packet show the rule IDs of the findings and the skills versions the reviews applied ("Reviewed against org-standards@8ae7aaf85bd1").
 - `a2a`:
   - one A2A agent per host, the role's typed agent wrapped in `ConvertingAgent`, behind the bridge's executor. The reviewer host's agent takes a `ReviewRequest{kind, headSha}` and delegates to the security or the standards `AcpHarnessAgent`. Each has its own name, so each gets its own ACP session even though both share the pipeline's `contextId`;
   - the agent card (bearer security scheme, streaming capability);
@@ -449,9 +449,41 @@ Original scope:
   - The broker's `GET /api/credentials/status` needs only a delegation, not mTLS, and reports `connected` from the grant alone (a stored token that can no longer be refreshed still shows as connected). Its `user_delegation_required` answer carries a relative `/grants`; both apps resolve it against `broker.public-url`.
   - The pre-flight's delegation covers `cloud-foundry` too, so the orchestrator holds one it never asks a credential with. The broker has no grant-status call by user token; a per-agent system policy (H) would let this become a status-only delegation.
   - Keycloak's refresh token is bound to the SSO session (idle 30 min by default). A run stage that outlasts it without a call (a long coder turn) makes the next call fail with `sign_in_required`. If that shows up, add `offline_access` to `sdlc.identity.scopes` (the realm must allow it).
-  - Tokens are in memory (`InMemoryOAuth2AuthorizedClientService`): after an orchestrator restart, a run goes on only once its user has signed in again. 3f decides whether checkpointed runs wait for that, or the tokens move to Postgres (`JdbcOAuth2AuthorizedClientService`, refresh tokens at rest).
+  - Tokens are in memory (`InMemoryOAuth2AuthorizedClientService`): after an orchestrator restart, a run goes on only once its user has signed in again. **Decided in 3f: checkpointed runs wait for that.** A run only goes on when its owner resumes (approves) or retries it, which needs them signed in anyway, so no refresh tokens are kept at rest.
   - `OIDC_CLIENT_ID` must equal the hosts' `SDLC_ORCHESTRATOR_CLIENT_ID` (both default to `sdlc-agent`).
-  - The Tanzu AI Models → `spring.ai.openai.*` mapping (a TODO marked 3e in `application.yaml`) moved to 3f, with triage, its only user.
+  - The Tanzu AI Models → `spring.ai.openai.*` mapping (a TODO marked 3e in `application.yaml`) moved to 3f, with triage, its only user. Done: `triage.TanzuAiModels`.
+
+**Status (2026-12-04): `ticket`, `triage`, `agents` and `pipeline` built in 3f.** As built:
+- `ticket`: `Ticket(repo, title, text, issueUrl)`, from an issue (`Ticket.of(repo, issue)`) or free text (`Ticket.freeText`, titled by its first line, at most 80 characters).
+- `triage`:
+  - `Triage` (`Ticket` + the node's context → `Plan`). `ModelTriage` is a `ChatClientAgent` with structured output (`title`, `summary`, `steps`), run as an `ISOLATED` subagent of the node. It sees the ticket only; the plan's repository and issue are always the ticket's, and blanks in its answer fall back on the ticket. `DirectTriage` uses the ticket as written: what a run gets with no model (locally, in tests).
+  - `TriageConfiguration` picks the model when a `ChatModel` exists and `spring.ai.openai.api-key` is set (not the yaml's `unset` placeholder); `sdlc.triage.use-model=false` turns it off.
+  - `TanzuAiModels`, an `EnvironmentPostProcessor` (`META-INF/spring.factories`): the first `genai`/`ai-models` binding becomes `spring.ai.openai.api-key`, `base-url` = `<api_base>/openai/v1`, and `chat.model` = the first model its `config_url` catalog advertises (unless set). An explicit `OPENAI_API_KEY` wins.
+  - **Fixed:** Spring AI 2.1's OpenAI module is built on the official OpenAI Java SDK, whose base URL ends with the API version, so the default is now `https://api.openai.com/v1` (it was `https://api.openai.com`).
+- `agents`:
+  - `RunAgents` (per run: `coder()`, `reviewer()`, `deployer()`, `release(repoName)`) and its `Factory`. `RemoteRoles` is the factory: each call gets an `A2ARemoteAgent` built with `BearerForwarding.of(userTokens.bearer(owner))`, `DataPartOutput.of(type)` and the host's timeout.
+  - **Change: the card is read before every call, not once.** It is the liveness probe: a streamed A2A call that can't connect is never failed by the client (F), so a host that is down would otherwise hold the run until its timeout (up to 45 min). A host that doesn't answer within `sdlc.hosts.probe-timeout` (5 s) fails the stage as `host_unavailable`. A host that started after the orchestrator is found too.
+  - The card only says which path A2A is served at; the scheme, host and port are always the configured ones, so the user's token goes nowhere else.
+  - **Instance pinning without storage:** with `instances > 1`, a run uses `<index>.<host>`, index = `floorMod(runId.hashCode(), instances)`. It survives an orchestrator restart. Scaling a host moves some open runs; those start new sessions from the plan and the latest feedback (the branch is pushed after every turn).
+  - `release` sends `DELETE /runs/{runId}?repo=` to every host with the owner's bearer, logs a host that fails (its idle sweeper releases the run), and says whether all did.
+  - `HostsProperties` (`sdlc.hosts.coder|reviewer|deployer.url|timeout|instances`, `probe-timeout`, `release-timeout`): locally the hosts are on 8081–8083 (`SDLC_CODER_URL`, ...).
+- `pipeline`:
+  - The values on the edges carry the run's state, so each node's output is all the next node and a checkpoint need: `Round(plan, feedback, reviewRounds)` → `Change(round, summary)` → `Review(change, report)` per reviewer → `Reviewed(change, ReviewVerdict)` → `Candidate(reviewed, deploy, deployFailure)` → `Decided(candidate, ApprovalDecision)` → `PipelineOutcome(result, repo, branch, headSha, pullRequest, comment)`. `ApprovalPacket` (plan, change, iteration, verdict, deploy, deployFailure; `unresolved()`, `standards()`) is the interrupt's payload. `ApprovalDecision(kind, comment)`: `APPROVED`, `CHANGES_REQUESTED` (needs a comment), `REJECTED`.
+  - `PipelineGraph.agent(runId, owner, runAgents)` builds the `GraphAgent<Ticket, PipelineOutcome>` of one run, with `CheckpointFeature(JdbcCheckpointStore)`: nodes `triage`, `implement`, `reviews` (`AgentNodes.parallel` of `security` and `standards`, `SelectionPolicy.all()`), `deploy`, `approve`, `openPullRequest`, `cleanup`. The edges are as in the graph above; the review loop sends back **only the blocking findings**, at most `sdlc.pipeline.max-review-rounds` (3) times, after which the change goes to the approver with its findings shown as open. Changes requested go back with the approver's comment alone and don't count against that limit.
+  - Remote agents run as `ISOLATED` subagents of their node: `A2ANativeRemoteAgent` records every status message (forwarded progress included) in its conversation, which would otherwise grow the pipeline's, and every checkpoint (F).
+  - `approve` is `AgentNodes.interrupt`'s logic, but its output keeps the candidate, which the nodes after it need.
+  - A deployer that fails doesn't fail the run: the approver is shown why (`deployFailure`). `cleanup` never fails it either.
+  - The iteration budget (`GraphWalker.MAX_ITERATIONS`) is raised to 500: it counts every node of a run across resumes (a round of changes takes 6).
+  - `PullRequestBody`: the plan's summary, `Closes #n` (or `owner/name#n`), what changed, the plan's steps, the reviews (a table per review, the standards' versions, each finding with its rule ID, a warning when blocking findings were left open), the dev deployment, and the run (id, rounds, agents, the approver's comment). Kept under GitHub's limit (60,000 characters, 50 findings).
+  - `PipelineRunner`: `start`, `resume(decision)`, `retry` (from the last checkpoint, or from the ticket before the first), `cancel` (waits up to 30 s), `discard` (release on every host, delete the checkpoint) and `isExecuting`. A run's identification is `(runId, runId)`; it always streams. Each executing run has a virtual thread that hands every event to the `PipelineListener`s and ends with a `RunEnd`: `Completed`, `AwaitingApproval(packet)`, `Failed(FailureReason)` or `Cancelled`. A second execution of a run is refused (`RunActiveException`). The caller (3g's `RunController`) owns the run's record (owner, ticket, state) and checks who may act on it.
+  - `Failures` gives every failure a code: a host's (`FailureReason`), or `sign_in_required`, `user_delegation_required`, `broker_unavailable`, `github_<status>`, `timeout`, `host_unavailable`, else `internal` (logged; no message leaks).
+  - `JdbcCheckpointStore` on the V1 `checkpoints` table: the latest snapshot per run as JSON (update, else insert), `exists(runId)`. No schema change was needed.
+  - `RunIds.next()`: 12 characters `[a-z][a-z0-9]{11}`, which `DevApps` keeps whole in the dev app's name.
+- Tests (71 in the orchestrator, 28 new):
+  - `PipelineRunnerTests` runs the real graph and runner over in-process stand-ins for the hosts (`Scripted` agents), with checkpoints in the database: approval after a **restart** (a second runner over the same database) and the pull request it opens (head, base, title, `Closes #12`, the standards' version); both reviews of a commit run at once (a barrier); every host call carries the run's id as its context; blocking findings sent back alone; the loop stops after 3 rounds and the PR says so; changes requested, then rejected (no PR, released); a failed deployment goes on to approval and its reason survives the checkpoint; a host's failure code, then a retry that doesn't run the coder again; cancel (the agent is interrupted, a second start is refused), then discard; resume with nothing to resume; node events reach the listeners; the latest checkpoint is after `deploy`.
+  - `RemoteRolesTests`: one instance, pinned instances, the configured address whatever the card says, a host down fails at once as `host_unavailable`, release on every host as the owner even when one fails, reading a card as a host serves it.
+  - `TriageTests` (a stub `ChatModel`: the brief, the prompt, blanks; direct triage; free-text titles), `TanzuAiModelsTests`, `PullRequestBodyTests`.
+- Not covered yet (step 4's wire tests): the remote nodes over real A2A (streaming, progress, bearer) against in-process hosts.
 
 Planned:
 - `identity`:
@@ -649,7 +681,9 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - `oauth2Login`, `UserTokens` and token forwarding;
      - the broker client and grant pre-flight (the client moved from the host into `sdlc-broker-client`);
      - the GitHub client (issues, compare, PR).
-   - 3f. Orchestrator pipeline: the remaining `sdlc-contract` records, `PipelineGraph` with per-run `A2ARemoteAgent` nodes, `PipelineRunner`, `JdbcCheckpointStore`, instance pinning.
+   - ✅ 3f. Orchestrator pipeline (2026-12-04; as built under D, `sdlc-orchestrator`). `./mvnw verify` green: 71 orchestrator tests (28 new), plus the bridge's 21, the host's 77, the contract's 6 and the broker client's 8. Scope was:
+     - the remaining records (orchestrator-side, in `pipeline`), triage and the Tanzu AI Models mapping;
+     - `PipelineGraph` with per-run `A2ARemoteAgent` nodes (`agents.RemoteRoles`), `PipelineRunner`, `JdbcCheckpointStore`, instance pinning.
    - 3g. Orchestrator `run`: `RunEventMapper` and the alerts, `RunRepository`, the SSE stream, `RunController`.
 4. Wire tests across the bridge, with `ScriptedAcpAgent` in in-process hosts. Cover:
    - the full graph including the review cycle (coder session reused, only findings sent);
