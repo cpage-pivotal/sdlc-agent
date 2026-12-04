@@ -816,6 +816,11 @@ All three use the same mock run data and the cast's real avatars. The user picks
        - #4 out-of-stock wishes (across features), #5 a JSON feed (web-layer types, personal data), #6 state-changing form without auth (likely a review loop), #7 CSV export (formula injection);
        - #8 PostgreSQL (the "not deployable" path; one to reject or request changes on).
      - To retry an issue: close the PR and delete `sdlc/<runId>`.
+   - ✅ **The orchestrator's Keycloak client** (2026-12-04): `sdlc-agent` in realm `kuhn-labs` on `kuhn-labs-keycloak` (org `kuhn-labs`, space `auth`), created through the admin API.
+     - It is confidential, with the standard flow only (no direct grants or service account) and PKCE S256.
+     - Redirect URIs: `https://sdlc-agent.apps.tas-ndc.kuhn-labs.com/login/oauth2/code/sso`, plus `http://localhost:8080/...` for a live local run. Post-logout redirects go to both roots.
+     - The issuer, client id and secret are in the local, gitignored `vars.yaml` (mode 600) as `oidc-issuer-uri`, `oidc-client-id` and `oidc-client-secret`.
+     - Cloudflare in front of `auth.apps` answers 403 to Python's default `User-Agent`; scripts send their own.
    - ✅ **Probes** (2026-12-04), from a throwaway app (the workshop jar plus a `.profile.d` script that logged its checks), since `cf ssh` still can't connect from this workstation (port 2222 on `ssh.sys` doesn't answer, though SSH is enabled in the space) and tasks don't get volume mounts:
      - **Block storage:** as recorded under D, "Workspace disk". `sdlc-coder-workspace` now exists (empty, unbound); `sdlc-deployer-workspace` is created with the deploy.
      - **JDK toolchain:** Adoptium's `latest/<v>/ga/linux/x64/jdk/hotspot` downloads and extracts onto the volume in 6–9 s; Temurin 21.0.13.1 and 17.0.21.1 both run `javac`. About 330 MB per JDK on the volume. The probe's JDKs were removed again, so the first real run downloads (and verifies) its own.
