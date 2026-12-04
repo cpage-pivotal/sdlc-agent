@@ -21,8 +21,10 @@ class TanzuAiModelsTests {
 			    "api_key": "key-123", "config_url": "https://ai.example.com/plan-a/config/v1/endpoint"}}}],
 			 "postgres": [{"name": "sdlc-db", "credentials": {}}]}""";
 
+	// As tanzu-all-models lists them: an embedding model first
 	static final String CATALOG = """
 			{"wireFormat": "OPENAI", "advertisedModels": [
+			  {"name": "nomic-embed-text-v2-moe", "capabilities": ["EMBEDDING"]},
 			  {"name": "gpt-oss-120b", "capabilities": ["CHAT", "TOOLS"]}, {"name": "other", "capabilities": []}]}""";
 
 	private final List<URI> fetched = new ArrayList<>();

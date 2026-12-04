@@ -29,8 +29,10 @@ import org.springframework.util.StringUtils;
  * Cloud Foundry, so that binding the service is all the configuration it needs: the
  * binding's {@code api_key} becomes {@code spring.ai.openai.api-key}, its OpenAI API (one
  * segment below {@code api_base}, plus the {@code /v1} the OpenAI SDK expects) becomes
- * {@code spring.ai.openai.base-url}, and the first model its catalog ({@code config_url})
- * advertises becomes {@code spring.ai.openai.chat.model}, unless one is configured.
+ * {@code spring.ai.openai.base-url}, and the first chat model its catalog
+ * ({@code config_url}) advertises becomes {@code spring.ai.openai.chat.model}, unless one
+ * is configured. A catalog lists embedding models too (often first), so a model that names
+ * its capabilities is taken only if they include {@code CHAT}.
  *
  * <p>
  * The hosts get the same from acp-spring's {@code TanzuAiEnvironmentPostProcessor}; the
@@ -120,13 +122,13 @@ public class TanzuAiModels implements EnvironmentPostProcessor, Ordered {
 			if (catalog.get("advertisedModels") instanceof List<?> models) {
 				for (Object entry : models) {
 					if (entry instanceof Map<?, ?> advertised && advertised.get("name") instanceof String name
-							&& !name.isBlank()) {
+							&& !name.isBlank() && chat(advertised.get("capabilities"))) {
 						return name.strip();
 					}
 				}
 			}
 			this.logger.warn("Tanzu AI Models service '" + binding.name()
-					+ "' advertises no model: set spring.ai.openai.chat.model");
+					+ "' advertises no chat model: set spring.ai.openai.chat.model");
 		}
 		catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
@@ -230,6 +232,11 @@ public class TanzuAiModels implements EnvironmentPostProcessor, Ordered {
 			return (value instanceof String s && !s.isBlank()) ? s.strip() : null;
 		}
 
+	}
+
+	/** A model that lists no capabilities is taken as a chat model; one that lists them must include CHAT. */
+	private static boolean chat(@Nullable Object capabilities) {
+		return !(capabilities instanceof List<?> list) || list.contains("CHAT");
 	}
 
 }
