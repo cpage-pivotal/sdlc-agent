@@ -1,0 +1,133 @@
+---
+# The orchestrator and its three agent hosts (PLAN.md: Topology, D "CF").
+#
+#   ./mvnw -Pfrontend package -DskipTests
+#   cf push --vars-file vars.yaml            (vars.yaml.example lists the keys)
+#
+# Services, created once:
+#   cf create-service postgres on-demand-postgres-db-small sdlc-db
+#   cf create-service ai-models tanzu-all-models sdlc-models
+#   cf create-service block-storage on-demand-10240 sdlc-coder-workspace
+#   cf create-service block-storage on-demand-10240 sdlc-deployer-workspace
+#
+# After the first push: the hosts' internal routes are in this manifest; the network policies are not
+# (cf has no manifest key for them). See deploy/network-policies.sh.
+#
+# Models: each app names its own from the sdlc-models catalog. ACP_MODEL is the hosts' agent model (the
+# reviewer's security and standards agents share it); SPRING_AI_OPENAI_CHAT_MODEL is triage's.
+# Without one, triage takes the catalog's first CHAT model and a host its first TOOLS model.
+
+applications:
+  - name: sdlc-agent
+    path: sdlc-orchestrator/target/sdlc-orchestrator-0.1.0-SNAPSHOT-exec.jar
+    memory: 1G
+    disk_quota: 1G
+    instances: 1
+    buildpacks:
+      - java_buildpack_offline
+    health-check-type: http
+    health-check-http-endpoint: /actuator/health
+    routes:
+      - route: sdlc-agent.((apps-domain))
+    services:
+      - sdlc-db
+      - sdlc-models
+    env:
+      JBP_CONFIG_OPEN_JDK_JRE: '{ jre: { version: 21.+ } }'
+      SPRING_PROFILES_ACTIVE: cloud
+      OIDC_ISSUER_URI: ((oidc-issuer-uri))
+      # The broker's own mTLS listener; its certificate is the instance identity (SAN = app GUID)
+      BROKER_BASE_URL: https://agent-credential-broker.apps.internal:8443
+      BROKER_TLS_ALLOW_INTERNAL_HOSTNAME_MISMATCH: "true"
+      OIDC_CLIENT_ID: ((oidc-client-id))
+      OIDC_CLIENT_SECRET: ((oidc-client-secret))
+      BROKER_PUBLIC_URL: https://agent-credential-broker.((apps-domain))
+      SPRING_AI_OPENAI_CHAT_MODEL: google/gemma-4-31B-it-qat-w4a16-ct
+      # C2C TLS: Envoy on 61443 with each host's instance identity
+      SDLC_CODER_URL: https://sdlc-coder.apps.internal:61443
+      SDLC_REVIEWER_URL: https://sdlc-reviewer.apps.internal:61443
+      SDLC_DEPLOYER_URL: https://sdlc-deployer.apps.internal:61443
+
+  - name: sdlc-coder
+    path: sdlc-host/target/sdlc-host-0.1.0-SNAPSHOT-exec.jar
+    memory: 4G
+    disk_quota: 4G
+    # One block volume per container: stays at 1 instance, default (stop/start) deploys
+    instances: 1
+    buildpacks:
+      - https://github.com/cpage-pivotal/goose-supply-buildpack
+      - java_buildpack_offline
+    health-check-type: http
+    health-check-http-endpoint: /actuator/health
+    routes:
+      - route: sdlc-coder.apps.internal
+    services:
+      - sdlc-models
+      - sdlc-coder-workspace
+    env:
+      JBP_CONFIG_OPEN_JDK_JRE: '{ jre: { version: 21.+ } }'
+      SPRING_PROFILES_ACTIVE: cloud
+      OIDC_ISSUER_URI: ((oidc-issuer-uri))
+      # The broker's own mTLS listener; its certificate is the instance identity (SAN = app GUID)
+      BROKER_BASE_URL: https://agent-credential-broker.apps.internal:8443
+      BROKER_TLS_ALLOW_INTERNAL_HOSTNAME_MISMATCH: "true"
+      # Only tokens issued to the orchestrator (azp) are accepted
+      SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
+      SDLC_HOST_ROLE: coder
+      ACP_MODEL: google/gemma-4-31B-it-qat-w4a16-ct
+
+  - name: sdlc-reviewer
+    path: sdlc-host/target/sdlc-host-0.1.0-SNAPSHOT-exec.jar
+    memory: 2G
+    disk_quota: 2G
+    instances: 1
+    buildpacks:
+      - https://github.com/cpage-pivotal/codex-supply-buildpack
+      - java_buildpack_offline
+    health-check-type: http
+    health-check-http-endpoint: /actuator/health
+    routes:
+      - route: sdlc-reviewer.apps.internal
+    services:
+      - sdlc-models
+    env:
+      JBP_CONFIG_OPEN_JDK_JRE: '{ jre: { version: 21.+ } }'
+      SPRING_PROFILES_ACTIVE: cloud
+      OIDC_ISSUER_URI: ((oidc-issuer-uri))
+      # The broker's own mTLS listener; its certificate is the instance identity (SAN = app GUID)
+      BROKER_BASE_URL: https://agent-credential-broker.apps.internal:8443
+      BROKER_TLS_ALLOW_INTERNAL_HOSTNAME_MISMATCH: "true"
+      # Only tokens issued to the orchestrator (azp) are accepted
+      SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
+      SDLC_HOST_ROLE: reviewer
+      ACP_MODEL: google/gemma-4-31B-it-qat-w4a16-ct
+
+  - name: sdlc-deployer
+    path: sdlc-host/target/sdlc-host-0.1.0-SNAPSHOT-exec.jar
+    memory: 3G
+    disk_quota: 4G
+    instances: 1
+    buildpacks:
+      - https://github.com/cpage-pivotal/goose-supply-buildpack
+      - java_buildpack_offline
+    health-check-type: http
+    health-check-http-endpoint: /actuator/health
+    routes:
+      - route: sdlc-deployer.apps.internal
+    services:
+      - sdlc-models
+      - sdlc-deployer-workspace
+    env:
+      JBP_CONFIG_OPEN_JDK_JRE: '{ jre: { version: 21.+ } }'
+      SPRING_PROFILES_ACTIVE: cloud
+      OIDC_ISSUER_URI: ((oidc-issuer-uri))
+      # The broker's own mTLS listener; its certificate is the instance identity (SAN = app GUID)
+      BROKER_BASE_URL: https://agent-credential-broker.apps.internal:8443
+      BROKER_TLS_ALLOW_INTERNAL_HOSTNAME_MISMATCH: "true"
+      # Only tokens issued to the orchestrator (azp) are accepted
+      SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
+      SDLC_HOST_ROLE: deployer
+      ACP_MODEL: google/gemma-4-31B-it-qat-w4a16-ct
+      # cloud-foundry-mcp-server fetches builds here (its CF_DEPLOY_ALLOWED_SOURCE_HOSTS), over the overlay
+      SDLC_BITS_BASE_URL: http://sdlc-deployer.apps.internal:8080
+      CF_API_URL: https://api.((system-domain))

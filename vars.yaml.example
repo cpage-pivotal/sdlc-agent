@@ -1,0 +1,8 @@
+# Copy to vars.yaml (gitignored) and fill in:  cf push --vars-file vars.yaml
+apps-domain: apps.example.com
+system-domain: sys.example.com
+# Keycloak: the realm the broker trusts, and the orchestrator's confidential client in it
+# (redirect URI https://sdlc-agent.<apps-domain>/login/oauth2/code/sso)
+oidc-issuer-uri: https://auth.example.com/realms/example
+oidc-client-id: sdlc-agent
+oidc-client-secret: ...
