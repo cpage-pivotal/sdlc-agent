@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.tanzu</groupId>
+        <artifactId>sdlc-agent-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>sdlc-wire-tests</artifactId>
+    <name>sdlc-wire-tests</name>
+    <description>
+        The pipeline across the bridge: the orchestrator and the three hosts started in one JVM, each its own
+        application context on its own port, calling each other over A2A with the user's token. The ACP agents
+        are scripted, Keycloak and GitHub are stood in for on local ports. Tests only; nothing is published.
+    </description>
+
+    <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <maven.install.skip>true</maven.install.skip>
+    </properties>
+
+    <dependencies>
+        <!--
+          Both apps on one classpath. Each context is told which application.yaml is its own (WireApps), and
+          the orchestrator's component scan of org.tanzu.sdlc is kept out of org.tanzu.sdlc.host.
+        -->
+        <dependency>
+            <groupId>org.tanzu</groupId>
+            <artifactId>sdlc-host</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.tanzu</groupId>
+            <artifactId>sdlc-orchestrator</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springaicommunity</groupId>
+            <artifactId>spring-ai-acp-harness-client-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The orchestrator's database, as in its own tests (PLAN.md 3a) -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

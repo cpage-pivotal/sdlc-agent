@@ -235,11 +235,13 @@ Original scope:
 | `sdlc-orchestrator` | Graph, UI, persistence. The CF app keeps the name `sdlc-agent`. | `sdlc-agent` |
 | `sdlc-contract` | The typed records the orchestrator and hosts exchange (`Plan`, `ChangeSummary`, `Finding`, ...). Plain records, no Spring. Added in 3d with the first record. | n/a (library) |
 | `sdlc-broker-client` | The Agent Credential Broker client both sides use (`org.tanzu.sdlc.broker`): token exchange over mTLS, credential requests, grant status. No Spring. Moved out of the host in 3e. | n/a (library) |
+| `sdlc-wire-tests` | Tests only (step 4): the orchestrator and the three hosts in one JVM, over A2A. Not installed or deployed. | n/a |
 
 - ✅ 3b split 3a's single-module skeleton into these (`sdlc-agent-parent` is the root aggregator):
   - `AgentRuntimes` and the `AcpProperties` template → `sdlc-host` (`org.tanzu.sdlc.host.agents`), with the acp-spring auto-configuration exclusions and `environment.inherit: false`;
   - schema, Postgres and Flyway → `sdlc-orchestrator`. The orchestrator has no acp-spring dependency; a test asserts that no ACP client class is on its classpath.
 - The frontend build (`frontend-maven-plugin` 1.15.1, a profile active once `src/main/frontend/package.json` exists) moved into `sdlc-orchestrator`.
+- **Executable jars carry the `exec` classifier** (step 4): `sdlc-host-<version>-exec.jar` and `sdlc-orchestrator-<version>-exec.jar`. The plain jar stays each module's artifact, so `sdlc-wire-tests` can put both apps on its classpath. `cf push` (step 9) pushes the `-exec` jars.
 - a2a-java is pinned with `a2a-java-sdk.version` (1.4.0.Final), not with its BOM. The BOM also manages slf4j, logback, JUnit and Mockito, and importing it broke Boot's Micrometer wiring.
 
 **`a2a-agent-bridge`** (from the 3b research below):
@@ -376,8 +378,7 @@ Original scope:
     - `BitsTokens`, `DevApps`;
     - `RolePools` (reviewer settings);
     - deployer context: one-time `/bits` without a bearer.
-- Not covered by tests yet (3g's end-to-end run):
-  - the deployer turn on the wire;
+- Not covered by tests yet (step 9's end-to-end run; the deployer turn on the wire is covered by step 4):
   - `HttpCredentialBroker` against the broker;
   - `PublicToolchainSource` against Adoptium and nodejs.org;
   - `Teardown` against CF.
@@ -483,7 +484,7 @@ Original scope:
   - `PipelineRunnerTests` runs the real graph and runner over in-process stand-ins for the hosts (`Scripted` agents), with checkpoints in the database: approval after a **restart** (a second runner over the same database) and the pull request it opens (head, base, title, `Closes #12`, the standards' version); both reviews of a commit run at once (a barrier); every host call carries the run's id as its context; blocking findings sent back alone; the loop stops after 3 rounds and the PR says so; changes requested, then rejected (no PR, released); a failed deployment goes on to approval and its reason survives the checkpoint; a host's failure code, then a retry that doesn't run the coder again; cancel (the agent is interrupted, a second start is refused), then discard; resume with nothing to resume; node events reach the listeners; the latest checkpoint is after `deploy`.
   - `RemoteRolesTests`: one instance, pinned instances, the configured address whatever the card says, a host down fails at once as `host_unavailable`, release on every host as the owner even when one fails, reading a card as a host serves it.
   - `TriageTests` (a stub `ChatModel`: the brief, the prompt, blanks; direct triage; free-text titles), `TanzuAiModelsTests`, `PullRequestBodyTests`.
-- Not covered yet (step 4's wire tests): the remote nodes over real A2A (streaming, progress, bearer) against in-process hosts.
+- Covered since by step 4's wire tests: the remote nodes over real A2A (streaming, progress, bearer) against in-process hosts.
 
 **Status (2026-12-04): `run` built in 3g.** As built:
 - `run`:
@@ -705,13 +706,41 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - `PipelineGraph` with per-run `A2ARemoteAgent` nodes (`agents.RemoteRoles`), `PipelineRunner`, `JdbcCheckpointStore`, instance pinning.
    - ✅ 3g. Orchestrator `run` (2026-12-04; as built under D, `sdlc-orchestrator`). `./mvnw verify` green: 97 orchestrator tests (26 new), plus the bridge's 21, the host's 77, the contract's 6 and the broker client's 8. Scope was:
      - `RunEventMapper` and the alerts, `RunRepository` (and the V2 migration), `RunEvents`, the SSE stream, `RunController`.
-4. Wire tests across the bridge, with `ScriptedAcpAgent` in in-process hosts. Cover:
+4. ✅ Wire tests across the bridge (2026-12-04). `./mvnw verify` green: 3 wire tests in the new `sdlc-wire-tests` module, plus the bridge's 21, the contract's 6, the broker client's 8, the host's 77 and the orchestrator's 97. Scope was:
    - the full graph including the review cycle (coder session reused, only findings sent);
    - parallel reviewers in separate contexts;
    - interrupt/resume of approve;
    - the principal on every turn, from the forwarded bearer;
    - per-role MCP servers;
    - a host rejecting a token with the wrong `azp`.
+
+   As built:
+   - **Setup.** `PipelineWireTests` starts four application contexts in one JVM, each on its own port: `sdlc-coder`, `sdlc-reviewer`, `sdlc-deployer` and the orchestrator. The orchestrator's graph reaches the hosts through `RemoteRoles`, over streamed A2A, with the token the user signed in with. Stand-ins:
+     - **The ACP agents:** `ScriptedAcpAgent`s behind each host's `AgentConnector` (`ScriptedAgents`), recorded per run. A scripted agent can't edit files, so the coder's edit is made in the run's clone as each `session/prompt` goes out, through a delegating `AcpClientTransport`. Every coder turn then pushes a real commit.
+     - **Keycloak:** `TestIssuer`, a local OIDC issuer (Nimbus RS256 key, discovery and JWKS). The hosts run their **production** `JwtDecoder` against it, so the issuer and `AuthorizedParty` checks are the real ones. The orchestrator discovers its `sso` registration from it, and the test stores the user's token the way `oauth2Login` does.
+     - **GitHub:** `TestGitHub`, a local API for `acme/shop`. The repository's `clone_url` is a bare repository on disk, and `POST /pulls` is recorded.
+     - **The broker:** `RecordingBroker`, one per host, registered as the host's `CredentialBroker`. It records each exchange (whose token, which systems) and each credential asked for. The orchestrator has no broker, so it calls GitHub anonymously.
+   - **One classpath, four apps** (`WireApps`):
+     - each context reads its own `application.yaml`, by `spring.config.location` next to its application class (classes directory or jar);
+     - settings are command-line arguments, which win over the yaml;
+     - a `TypeExcludeFilter` keeps the orchestrator's component and properties scan of `org.tanzu.sdlc` out of `org.tanzu.sdlc.host` and the test package;
+     - the orchestrator excludes acp-spring's auto-configurations. The hosts turn off Flyway and Spring AI's OpenAI models, which only the orchestrator's classpath brings.
+   - **The scenario** (max review rounds 1; the reviewers always find one HIGH problem):
+     - Approved run:
+       - the coder has one process and one session for two turns; the second prompt holds only the findings of both reviews;
+       - both commits are on the origin, authored by the user, with the co-author trailer;
+       - the reviewer host has two sessions (security, standards), each reviewing twice, the second time only the commits since;
+       - in the run's event log, both reviews of each round start before either ends (the reviewer's turns take 500 ms);
+       - the coder's text and tool call reach the log over A2A;
+       - the approval packet has iteration 1, the findings open, and the dev deployment;
+       - after approval, the PR is opened (head, base, title, body) and every host has released the run.
+     - Identity on every host:
+       - the run's owner and every ACP session's principal are the user's `sub`;
+       - each host's broker exchanged exactly the token the user signed in with, for the role's systems only (`github`; the deployer `github` + `cloud-foundry`).
+     - MCP: only the deployer's session declares an MCP server: `cloud-foundry`, at the run's loopback proxy (`http://127.0.0.1:…`), with no header the agent could see. The coder's and the reviewers' sessions declare none.
+     - Changes requested, then rejected: after the interrupt the coder's session lives on, and its next prompt is the approver's comment alone. A new commit goes back to approval. Rejected: no PR, and every host has released the run.
+     - `azp`: on every host, the user's token from another client of the same issuer is answered 401 `invalid_token` ("The token was not issued to the orchestrator"), and so is no token. The same call with the orchestrator's token gets through. No broker exchange happens.
+   - Still not covered: a streamed call that the host refuses (401) still waits out the stage's timeout (F, found in 3c). The wire tests check the refusal with a plain JSON-RPC call.
 5. C. cloud-foundry-mcp `pushApplicationFromSource` (done) and its vars follow-up for `sdlc-deployer`; B. the broker target (done).
 6. Media scripts, then generate avatars and voice lines.
 7. E. Design proposals, then the user's choice.
@@ -724,7 +753,8 @@ All three use the same mock run data and avatar placeholders. The user picks one
 - **acp-spring:** `./mvnw -pl spring-ai-acp-harness-client test` plus the new env test. `./mvnw spring-javaformat:apply` is clean.
 - **sdlc-agent unit and wire tests:** `./mvnw test` at the root.
   - Bridge tests: a real A2A server on a random port (SSE and interceptors need the wire), with the A2A client against it.
-  - Graph tests: `ScriptedAcpAgent` behind in-process hosts. They assert the exact prompts per turn, the cycle bound (max 3), resume after interrupt, and `PRINCIPAL` on parallel branches.
+  - Graph tests: the real graph over scripted stand-ins for the hosts (`PipelineRunnerTests`, `RunApiTests`): the cycle bound (max 3), resume after interrupt and after a restart.
+  - Wire tests (`sdlc-wire-tests`): `ScriptedAcpAgent` behind three in-process hosts, the orchestrator calling them over A2A. They assert the exact prompts per turn, `PRINCIPAL` on parallel branches, per-role MCP servers and the `azp` check.
 - **Live local run** (opt-in): the orchestrator and three hosts on different ports, against a scratch GitHub repo, with goose + codex installed locally and broker/Keycloak URLs. Confirm that:
   - the PR is opened by the user's account;
   - the agents' env lacks `OIDC_CLIENT_SECRET` (verified by a debug prompt `env | sort` in a test-only run);

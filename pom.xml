@@ -26,6 +26,8 @@
         <module>sdlc-host</module>
         <!-- Graph, UI, persistence: the CF app sdlc-agent -->
         <module>sdlc-orchestrator</module>
+        <!-- Tests only: the orchestrator and the three hosts in one JVM, talking A2A over HTTP -->
+        <module>sdlc-wire-tests</module>
     </modules>
 
     <properties>
@@ -76,6 +78,16 @@
             <dependency>
                 <groupId>org.tanzu</groupId>
                 <artifactId>sdlc-broker-client</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.tanzu</groupId>
+                <artifactId>sdlc-host</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.tanzu</groupId>
+                <artifactId>sdlc-orchestrator</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

@@ -103,6 +103,13 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!--
+                      The executable jar is target/sdlc-host-<version>-exec.jar. The plain jar stays the module's
+                      artifact, which sdlc-wire-tests runs in process.
+                    -->
+                    <classifier>exec</classifier>
+                </configuration>
             </plugin>
         </plugins>
     </build>
