@@ -1,0 +1,386 @@
+{
+  "actors": {
+    "triage": "santa",
+    "pipeline": "santa",
+    "coder": "dashaun",
+    "standards": "kirti",
+    "security": "david",
+    "deployer": "nick"
+  },
+  "characters": {
+    "santa": {
+      "name": "S.A.N.T.A.",
+      "title": "Secure Autonomous Network of Tanzu Agents",
+      "role": "host",
+      "avatar": "agents/santa/avatar.png",
+      "voice": "Charon",
+      "style": "jolly, booming and warm, with a faint mechanical precision",
+      "lines": {
+        "started": [
+          {
+            "text": "Ho ho ho! A new ticket on the list. Elves, to your stations.",
+            "src": "agents/santa/voice/started-1.mp3"
+          },
+          {
+            "text": "New request received. Checking it once, and soon, checking it twice.",
+            "src": "agents/santa/voice/started-2.mp3"
+          },
+          {
+            "text": "Workshop systems online. Let's see what's on the list today.",
+            "src": "agents/santa/voice/started-3.mp3"
+          },
+          {
+            "text": "A fresh ticket! Let's get to work.",
+            "src": "agents/santa/voice/started-4.mp3"
+          }
+        ],
+        "awaiting_approval": [
+          {
+            "text": "All wrapped up and ready. Naughty or nice? That's your call.",
+            "src": "agents/santa/voice/awaiting_approval-1.mp3"
+          },
+          {
+            "text": "The team has done its part. It just needs your signature.",
+            "src": "agents/santa/voice/awaiting_approval-2.mp3"
+          },
+          {
+            "text": "Reviewed, deployed, and tied with a bow. Ready for your decision.",
+            "src": "agents/santa/voice/awaiting_approval-3.mp3"
+          },
+          {
+            "text": "Everything's been checked twice. Over to you.",
+            "src": "agents/santa/voice/awaiting_approval-4.mp3"
+          }
+        ],
+        "changes_requested": [
+          {
+            "text": "Changes requested! Back to the workshop it goes.",
+            "src": "agents/santa/voice/changes_requested-1.mp3"
+          },
+          {
+            "text": "Noted. DaShaun, you heard the boss.",
+            "src": "agents/santa/voice/changes_requested-2.mp3"
+          },
+          {
+            "text": "Not quite right yet. Sending it back for another pass.",
+            "src": "agents/santa/voice/changes_requested-3.mp3"
+          },
+          {
+            "text": "Feedback logged. Round two, coming up.",
+            "src": "agents/santa/voice/changes_requested-4.mp3"
+          }
+        ],
+        "rejected": [
+          {
+            "text": "Rejected. This one stays off the sleigh.",
+            "src": "agents/santa/voice/rejected-1.mp3"
+          },
+          {
+            "text": "Understood. No pull request today. Cleaning up the workshop.",
+            "src": "agents/santa/voice/rejected-2.mp3"
+          },
+          {
+            "text": "Rejection logged. Back to the drawing board.",
+            "src": "agents/santa/voice/rejected-3.mp3"
+          },
+          {
+            "text": "Not this time. Shutting it down, no hard feelings.",
+            "src": "agents/santa/voice/rejected-4.mp3"
+          }
+        ],
+        "pr_opened": [
+          {
+            "text": "Pull request delivered, right down the chimney!",
+            "src": "agents/santa/voice/pr_opened-1.mp3"
+          },
+          {
+            "text": "Ho ho ho! The pull request is open. Another one off the list.",
+            "src": "agents/santa/voice/pr_opened-2.mp3"
+          },
+          {
+            "text": "Approved and delivered. The pull request is up.",
+            "src": "agents/santa/voice/pr_opened-3.mp3"
+          },
+          {
+            "text": "Package delivered. The pull request is waiting for you.",
+            "src": "agents/santa/voice/pr_opened-4.mp3"
+          }
+        ],
+        "failed": [
+          {
+            "text": "Well. That's a lump of coal. The run has stopped.",
+            "src": "agents/santa/voice/failed-1.mp3"
+          },
+          {
+            "text": "Malfunction detected. The run has stopped.",
+            "src": "agents/santa/voice/failed-2.mp3"
+          },
+          {
+            "text": "Something jammed the workshop. Check the details.",
+            "src": "agents/santa/voice/failed-3.mp3"
+          },
+          {
+            "text": "Error in my circuits. This run needs a hand.",
+            "src": "agents/santa/voice/failed-4.mp3"
+          }
+        ]
+      }
+    },
+    "dashaun": {
+      "name": "DaShaun",
+      "title": "Coder",
+      "role": "coder",
+      "avatar": "agents/dashaun/avatar.png",
+      "voice": "Achird",
+      "style": "energetic, confident and friendly",
+      "lines": {
+        "change_ready": [
+          {
+            "text": "First cut's done! Reviewers, have at it.",
+            "src": "agents/dashaun/voice/change_ready-1.mp3"
+          },
+          {
+            "text": "Code's pushed. Let's see what you think.",
+            "src": "agents/dashaun/voice/change_ready-2.mp3"
+          },
+          {
+            "text": "Done and committed. Over to the reviewers!",
+            "src": "agents/dashaun/voice/change_ready-3.mp3"
+          },
+          {
+            "text": "That was fun. The change is ready for review.",
+            "src": "agents/dashaun/voice/change_ready-4.mp3"
+          }
+        ],
+        "fix_applied": [
+          {
+            "text": "Good catch! Patched it up. Take another look.",
+            "src": "agents/dashaun/voice/fix_applied-1.mp3"
+          },
+          {
+            "text": "Fixed it! Round two is up.",
+            "src": "agents/dashaun/voice/fix_applied-2.mp3"
+          },
+          {
+            "text": "Feedback applied. Let's go again.",
+            "src": "agents/dashaun/voice/fix_applied-3.mp3"
+          },
+          {
+            "text": "Love it. Updated and pushed. Back to you.",
+            "src": "agents/dashaun/voice/fix_applied-4.mp3"
+          }
+        ],
+        "failed": [
+          {
+            "text": "Ugh, I hit a wall. I couldn't finish this one.",
+            "src": "agents/dashaun/voice/failed-1.mp3"
+          },
+          {
+            "text": "That one got away from me. The coding step failed.",
+            "src": "agents/dashaun/voice/failed-2.mp3"
+          },
+          {
+            "text": "Something broke on my end. I need some help here.",
+            "src": "agents/dashaun/voice/failed-3.mp3"
+          },
+          {
+            "text": "I'm stuck. Check the details and we'll try again.",
+            "src": "agents/dashaun/voice/failed-4.mp3"
+          }
+        ]
+      }
+    },
+    "kirti": {
+      "name": "Kirti",
+      "title": "Standards Reviewer",
+      "role": "standards",
+      "avatar": "agents/kirti/avatar.png",
+      "voice": "Sulafat",
+      "style": "warm, precise and gently firm",
+      "lines": {
+        "finding_raised": [
+          {
+            "text": "Close, but that's not how we write it here. Back it goes.",
+            "src": "agents/kirti/voice/finding_raised-1.mp3"
+          },
+          {
+            "text": "A few things don't meet our standards yet. Let's tidy them up.",
+            "src": "agents/kirti/voice/finding_raised-2.mp3"
+          },
+          {
+            "text": "I found some standards issues. Please take another pass.",
+            "src": "agents/kirti/voice/finding_raised-3.mp3"
+          },
+          {
+            "text": "Nicely done, almost. A few rules still need following.",
+            "src": "agents/kirti/voice/finding_raised-4.mp3"
+          }
+        ],
+        "all_clear": [
+          {
+            "text": "Clean and consistent. Exactly how we like it.",
+            "src": "agents/kirti/voice/all_clear-1.mp3"
+          },
+          {
+            "text": "This follows our standards. Approved from my side.",
+            "src": "agents/kirti/voice/all_clear-2.mp3"
+          },
+          {
+            "text": "Lovely. Everything is in order.",
+            "src": "agents/kirti/voice/all_clear-3.mp3"
+          },
+          {
+            "text": "No standards issues. Well written.",
+            "src": "agents/kirti/voice/all_clear-4.mp3"
+          }
+        ],
+        "failed": [
+          {
+            "text": "I couldn't finish the standards review. Something went wrong.",
+            "src": "agents/kirti/voice/failed-1.mp3"
+          },
+          {
+            "text": "My review didn't complete. Please check the details.",
+            "src": "agents/kirti/voice/failed-2.mp3"
+          },
+          {
+            "text": "Oh dear. The standards check failed to run.",
+            "src": "agents/kirti/voice/failed-3.mp3"
+          },
+          {
+            "text": "I wasn't able to review this one. Let's look into it.",
+            "src": "agents/kirti/voice/failed-4.mp3"
+          }
+        ]
+      }
+    },
+    "david": {
+      "name": "David",
+      "title": "Security Reviewer",
+      "role": "security",
+      "avatar": "agents/david/avatar.png",
+      "voice": "Sadaltager",
+      "style": "calm, dry and deliberate",
+      "lines": {
+        "finding_raised": [
+          {
+            "text": "I found something I don't like. It's not shipping like this.",
+            "src": "agents/david/voice/finding_raised-1.mp3"
+          },
+          {
+            "text": "Security issue. Let's fix that before someone else finds it.",
+            "src": "agents/david/voice/finding_raised-2.mp3"
+          },
+          {
+            "text": "Well, that's a problem. Back to the coder.",
+            "src": "agents/david/voice/finding_raised-3.mp3"
+          },
+          {
+            "text": "I've seen this one before. It doesn't end well. Fix it.",
+            "src": "agents/david/voice/finding_raised-4.mp3"
+          }
+        ],
+        "all_clear": [
+          {
+            "text": "I tried to break it. It held.",
+            "src": "agents/david/voice/all_clear-1.mp3"
+          },
+          {
+            "text": "Nothing to worry about. Security signs off.",
+            "src": "agents/david/voice/all_clear-2.mp3"
+          },
+          {
+            "text": "Clean. I'm almost disappointed.",
+            "src": "agents/david/voice/all_clear-3.mp3"
+          },
+          {
+            "text": "No vulnerabilities found. Carry on.",
+            "src": "agents/david/voice/all_clear-4.mp3"
+          }
+        ],
+        "failed": [
+          {
+            "text": "My security review didn't finish. That's never a good sign.",
+            "src": "agents/david/voice/failed-1.mp3"
+          },
+          {
+            "text": "The security review failed. Nothing ships until we know why.",
+            "src": "agents/david/voice/failed-2.mp3"
+          },
+          {
+            "text": "Something went wrong on my end. Let's take a look.",
+            "src": "agents/david/voice/failed-3.mp3"
+          },
+          {
+            "text": "I couldn't complete the review. I'll need a hand.",
+            "src": "agents/david/voice/failed-4.mp3"
+          }
+        ]
+      }
+    },
+    "nick": {
+      "name": "Nick",
+      "title": "Deployer",
+      "role": "deployer",
+      "avatar": "agents/nick/avatar.png",
+      "voice": "Umbriel",
+      "style": "relaxed, easygoing and assured",
+      "lines": {
+        "deploy_succeeded": [
+          {
+            "text": "It's live in dev. Go click around.",
+            "src": "agents/nick/voice/deploy_succeeded-1.mp3"
+          },
+          {
+            "text": "Deployed. Smooth as butter.",
+            "src": "agents/nick/voice/deploy_succeeded-2.mp3"
+          },
+          {
+            "text": "Pushed to dev and running. Have a look.",
+            "src": "agents/nick/voice/deploy_succeeded-3.mp3"
+          },
+          {
+            "text": "Up and running. The link's right there.",
+            "src": "agents/nick/voice/deploy_succeeded-4.mp3"
+          }
+        ],
+        "deploy_skipped": [
+          {
+            "text": "No dev deployment this time. The details say why.",
+            "src": "agents/nick/voice/deploy_skipped-1.mp3"
+          },
+          {
+            "text": "Nothing for me to deploy on this one. Moving along.",
+            "src": "agents/nick/voice/deploy_skipped-2.mp3"
+          },
+          {
+            "text": "Skipping the deploy this round.",
+            "src": "agents/nick/voice/deploy_skipped-3.mp3"
+          },
+          {
+            "text": "I'm sitting this one out. No dev deployment.",
+            "src": "agents/nick/voice/deploy_skipped-4.mp3"
+          }
+        ],
+        "failed": [
+          {
+            "text": "The deploy went sideways. I'll need someone to take a look.",
+            "src": "agents/nick/voice/failed-1.mp3"
+          },
+          {
+            "text": "Couldn't get it running. Check the details.",
+            "src": "agents/nick/voice/failed-2.mp3"
+          },
+          {
+            "text": "Well, the platform said no. The deploy failed.",
+            "src": "agents/nick/voice/failed-3.mp3"
+          },
+          {
+            "text": "That deploy didn't go to plan. Let's figure it out.",
+            "src": "agents/nick/voice/failed-4.mp3"
+          }
+        ]
+      }
+    }
+  }
+}

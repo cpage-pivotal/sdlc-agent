@@ -207,6 +207,9 @@ public sealed interface RunActivity {
 		/** Triage starts on the ticket. */
 		STARTED,
 
+		/** The coder pushed its first change, for the reviews. */
+		CHANGE_READY,
+
 		/** A review found what sends the change back. */
 		FINDING_RAISED,
 
@@ -224,6 +227,12 @@ public sealed interface RunActivity {
 
 		/** The run waits for its owner's decision. */
 		AWAITING_APPROVAL,
+
+		/** The owner asked for changes: back to the coder. */
+		CHANGES_REQUESTED,
+
+		/** The owner rejected the change: no pull request. */
+		REJECTED,
 
 		/** The pull request is open. */
 		PR_OPENED,

@@ -26,8 +26,10 @@ import org.tanzu.sdlc.contract.ReviewKind;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.Severity;
 import org.tanzu.sdlc.github.PullRequest;
+import org.tanzu.sdlc.pipeline.ApprovalDecision;
 import org.tanzu.sdlc.pipeline.Candidate;
 import org.tanzu.sdlc.pipeline.Change;
+import org.tanzu.sdlc.pipeline.Decided;
 import org.tanzu.sdlc.pipeline.PipelineGraph;
 import org.tanzu.sdlc.pipeline.PipelineOutcome;
 import org.tanzu.sdlc.pipeline.Review;
@@ -97,14 +99,17 @@ class RunEventMapperTests {
 	}
 
 	@Test
-	void theFirstChangeIsNoFixButALaterOneIs() {
+	void theFirstChangeIsReadyForReviewAndALaterOneIsAFix() {
 		assertThat(this.mapper.map(new NodeCompletedEvent("", PipelineGraph.IMPLEMENT, change(round(0), "sha1"))))
-			.singleElement()
-			.isInstanceOfSatisfying(StageCompleted.class, done -> {
-				assertThat(done.actor()).isEqualTo(Actor.CODER);
-				assertThat(done.summary()).isEqualTo("Added the endpoint");
-				assertThat(done.details()).containsEntry("headSha", "sha1");
-			});
+			.satisfiesExactly(done -> assertThat(done).isInstanceOfSatisfying(StageCompleted.class, d -> {
+				assertThat(d.actor()).isEqualTo(Actor.CODER);
+				assertThat(d.summary()).isEqualTo("Added the endpoint");
+				assertThat(d.details()).containsEntry("headSha", "sha1");
+			}), alert -> assertThat(alert).isInstanceOfSatisfying(Alert.class, a -> {
+				assertThat(a.alert()).isEqualTo(AlertKind.CHANGE_READY);
+				assertThat(a.actor()).isEqualTo(Actor.CODER);
+				assertThat(a.message()).isEqualTo("Pushed sha1 for review");
+			}));
 
 		assertThat(this.mapper.map(new NodeCompletedEvent("", PipelineGraph.IMPLEMENT, change(round(2), "sha3c0ffee99"))))
 			.filteredOn(Alert.class::isInstance)
@@ -165,6 +170,32 @@ class RunEventMapperTests {
 				assertThat(alert.alert()).isEqualTo(AlertKind.DEPLOY_SKIPPED);
 				assertThat(alert.message()).isEqualTo("The deployer failed: No space left");
 				assertThat(alert.details()).containsEntry("code", "capacity");
+			});
+	}
+
+	@Test
+	void askingForChangesOrRejectingIsAnnouncedButAnApprovalIsNot() {
+		Candidate candidate = new Candidate(reviewed(change(round(0), "sha1")), null, null);
+		assertThat(this.mapper.map(new NodeCompletedEvent("", PipelineGraph.APPROVE,
+				new Decided(candidate, ApprovalDecision.approve()))))
+			.singleElement()
+			.isInstanceOf(StageCompleted.class);
+		assertThat(this.mapper.map(new NodeCompletedEvent("", PipelineGraph.APPROVE,
+				new Decided(candidate, ApprovalDecision.requestChanges("Return JSON")))))
+			.last()
+			.isInstanceOfSatisfying(Alert.class, alert -> {
+				assertThat(alert.alert()).isEqualTo(AlertKind.CHANGES_REQUESTED);
+				assertThat(alert.actor()).isEqualTo(Actor.PIPELINE);
+				assertThat(alert.message()).isEqualTo("Changes requested: Return JSON");
+				assertThat(alert.details()).containsEntry("comment", "Return JSON");
+			});
+		assertThat(this.mapper.map(new NodeCompletedEvent("", PipelineGraph.APPROVE,
+				new Decided(candidate, ApprovalDecision.reject(null)))))
+			.last()
+			.isInstanceOfSatisfying(Alert.class, alert -> {
+				assertThat(alert.alert()).isEqualTo(AlertKind.REJECTED);
+				assertThat(alert.actor()).isEqualTo(Actor.PIPELINE);
+				assertThat(alert.message()).isEqualTo("Rejected");
 			});
 	}
 

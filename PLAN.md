@@ -496,7 +496,7 @@ Original scope:
   - `RunActivity`, the UI's events (sealed, one record each): `status`, `stage.started` / `stage.completed` / `stage.failed` (stage = the pipeline node; the reviews are the `reviews` stage with actor `security` or `standards`), `decision`, `text` (with `reasoning`), `tool-call` (`pending` = announced or waiting for permission, `in_progress` = acting, then `completed`/`failed`; updates carry the id and status only), `plan`, `usage`, `alert`. `Actor`: `triage`, `coder`, `security`, `standards`, `deployer`, `approver`, `pipeline`.
   - `RunEventMapper` (stateless): node events of the pipeline and of the review branches → stage events; triage's model deltas → text; a host's `A2ATaskUpdateEvent` progress → text, tool calls, plan, usage. The actor comes from the path: `triage/`, `coder/`, `reviews[security]/reviewer/`, `reviews[standards]/reviewer/`, `deployer/` (verified by a probe of the real graph). An interrupt or a cancel is not a stage failure.
   - **Change: the host's ACP events are read from their wire format** (v1 of `AcpHarnessEventCodec`, the `acp.*` types), not decoded back into `AcpHarnessAgentEvent`: the orchestrator has no ACP classes, by design (a test asserts it). A version 2 of the codec needs the mapper updated with it.
-  - Alerts, each with its actor (whose voice line plays) and `details`: `started` (triage, on the triage node), `finding_raised` / `all_clear` (per reviewer: blocking findings or not, with counts and rule IDs), `fix_applied` (coder, any turn after the first), `deploy_succeeded` / `deploy_skipped` (deployer; skipped also when the deployer failed, with its code), `pr_opened`, `awaiting_approval` and `failed` (actor `pipeline`, or for `failed` the actor of the stage that failed). **Step 6's roster needs a `pipeline` voice (a narrator)** for the run-level alerts.
+  - Alerts, each with its actor (whose voice line plays) and `details`: `started` (triage, on the triage node), `change_ready` (coder, its first turn; added in step 6), `finding_raised` / `all_clear` (per reviewer: blocking findings or not, with counts and rule IDs), `fix_applied` (coder, any turn after the first), `deploy_succeeded` / `deploy_skipped` (deployer; skipped also when the deployer failed, with its code), `awaiting_approval`, `changes_requested` / `rejected` (the owner's decision, on the approve node's completion; added in step 6; an approval is announced by `pr_opened`), `pr_opened` and `failed` (actor `pipeline`, or for `failed` the actor of the stage that failed). Step 6's roster gives `triage` and `pipeline` one voice, the host S.A.N.T.A.
   - `RunRepository` (`JdbcClient`, plain Jackson): the record, with targeted updates (stage, deploy URL, status and failure, awaiting approval, decided, completed, restore), the approval packet, and the event log (`append`, `events(after)`, `lastSeq`).
   - `RunEvents`: stores each activity in the run's log, in order, then hands it to the run's subscribers. Consecutive text of one actor is merged and written once it stops for `sdlc.runs.text-flush` (250 ms, a sweeper) or anything else is published. Subscribing replays the log after the client's place, under the run's lock, so there is no gap and no repeat. A final status ends the subscribers.
   - `RunTracker`, the `PipelineListener`: records the stage (top-level `NodeStartedEvent`), the deploy URL, and how the run ended (`RunEnd` → status, packet, PR, failure), and publishes the mapped events and a `status` at every end.
@@ -541,21 +541,33 @@ Planned:
   - `AgentAvatarComponent`: states idle / thinking / acting / speaking / done / blocked, with CSS keyframes on M3 motion tokens and `prefers-reduced-motion` handling.
   - `PipelineStageMapComponent`: an SVG flow with animated `stroke-dashoffset` edges (from `security-diagram-dialog`) and a loop-back pulse on findings.
   - `ActivityTickerComponent`: tool calls and plan entries.
-  - `VoiceAlertService`: plays queued alert WAV/OGG clips. It unlocks audio on first user gesture and has a mute toggle.
+  - `VoiceAlertService`: reads `agents/manifest.json` (actor → character, each alert's lines with their text and clip) and plays queued alert clips. For each character and alert it picks a line at random without repeating the last one (a shuffle bag), and shows the line's text as the speaking bubble. It unlocks audio on first user gesture and has a mute toggle.
+  - The `approver` actor has no character: the UI shows the signed-in user's GitHub avatar.
 - State: `RunStore` with signals fed by `EventSource`.
 - The visual direction comes from the chosen design proposal (section E).
 
-**Assets** (`tools/media/`, run locally, not on CF):
-- `agents.json` holds the roster: each agent's name, persona, avatar prompt, TTS voice and style, and one or two lines per alert.
-- `generate_avatars.py` uses `gemini-nano-banana-2.1` → `public/agents/<id>/avatar.png`. It keeps the last image part, since the first can be an interim "thought" image.
-- `generate_voice_lines.py` uses `gemini-3.8-flash-tts` → `public/agents/<id>/voice/<alert>.wav`, then converts to OGG with ffmpeg if present.
-- Both scripts:
-  - call Vertex REST at `https://aiplatform.googleapis.com/v1/projects/cf-mcp/locations/global/publishers/google/models/<model>:generateContent`;
-  - use `gcloud auth print-access-token` and the `x-goog-user-project` header;
-  - follow the shapes in `~/.config/hyperframes-media/README.md`;
-  - are adapted from `platform-video/scripts/vertex_tts.py`;
-  - use stdlib only and run with `python3 -I`.
-- The generated assets are committed.
+**Assets** (`tools/media/`, run locally, not on CF). **Status (2026-12-04): built and generated in step 6.** As built:
+- The cast, in `agents.json`: each character's name, title, the actors it speaks for, persona, avatar subject and likeness reference, TTS voice (with alternates for auditions) and style, and **four lines per alert** it raises.
+
+  | Character | Speaks for | Voice | Persona |
+  |---|---|---|---|
+  | **S.A.N.T.A.** (Secure Autonomous Network of Tanzu Agents), a cyborg Santa | `triage`, `pipeline` | Charon | the jolly host: checks every list twice, calls the agents his elves |
+  | DaShaun | `coder` | Achird | quick, upbeat builder; takes feedback gladly |
+  | Kirti | `standards` | Sulafat | gracious keeper of the house style; kind but unbending |
+  | David | `security` | Sadaltager | calm, dry wit, never in a hurry to be impressed |
+  | Nick | `deployer` | Umbriel | laid-back platform engineer: "it's live, go click it" |
+
+  `approver` has no character (the person deciding). Every character has `failed` lines, since `failed` carries the actor of the stage that failed.
+- The lines are generic (no counts, rule IDs or URLs): the clips are prerendered, and the alert's `message` and `details` give the specifics as text.
+- `media.py`, one stdlib script (`python3 -I` can't import a sibling module), with subcommands:
+  - `check`: reads `AlertKind` and `Actor` from the orchestrator's sources and fails when an alert kind isn't in its emitter table, an actor (but `approver`) has no character, or a character lacks lines (2+, distinct) for an alert its actors raise. The other commands run it first.
+  - `avatars [--count N] [id …]`: `gemini-nano-banana-2.1` candidates → `tools/media/candidates/<id>/avatar-<n>.png`. The request carries the **style anchor (Nick's illustration)** and each character's likeness reference (a photo for the four people, a reference image for S.A.N.T.A.), then the shared style prompt and the subject. It keeps the last image part (the first can be an interim "thought" image).
+  - `pick id=n …`: a candidate → `public/agents/<id>/avatar.png`, scaled to 512 px (`sips`).
+  - `audition [id …]`: the character's audition line in its voice and each alternate → `candidates/<id>/audition-<voice>.wav`, to choose by ear.
+  - `voices [--force] [id …]`: `gemini-3.8-flash-tts` → `public/agents/<id>/voice/<alert>-<n>.mp3` (**MP3, not OGG**: every browser plays it; WAV when ffmpeg is missing). A clip whose text, voice and style are unchanged is kept; clips no longer in the roster are deleted.
+  - `manifest`: `public/agents/manifest.json`: `actors` (actor → character) and per character its name, title, role, avatar, voice, and per alert the lines that have a clip (`text`, `src`). `pick` and `voices` rewrite it.
+- Vertex REST at `https://aiplatform.googleapis.com/v1/projects/cf-mcp/locations/global/publishers/google/models/<model>:generateContent`, `gcloud auth print-access-token`, the `x-goog-user-project` header, shapes from `~/.config/hyperframes-media/README.md`; retries on 429/5xx (Retry-After, or 10 s doubling to 120 s, six tries); two image requests at a time (the image model's quota is tight), four TTS.
+- **Reference photos (`tools/media/refs/`) and candidates (`tools/media/candidates/`) are gitignored.** The picked avatars, the clips and the manifest are committed.
 
 **CF** (one `manifest.yml` with four apps, and `vars.yaml.example`):
 
@@ -745,7 +757,7 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - `azp`: on every host, the user's token from another client of the same issuer is answered 401 `invalid_token` ("The token was not issued to the orchestrator"), and so is no token. The same call with the orchestrator's token gets through. No broker exchange happens.
    - Still not covered: a streamed call that the host refuses (401) still waits out the stage's timeout (F, found in 3c). The wire tests check the refusal with a plain JSON-RPC call.
 5. ✅ C. cloud-foundry-mcp `pushApplicationFromSource` (done) and its vars follow-up for `sdlc-deployer` (done 2026-12-04; the network policy waits for step 9); B. the broker target (done).
-6. Media scripts, then generate avatars and voice lines.
+6. ✅ Media scripts, then generate avatars and voice lines (done 2026-12-04). The scripts, the roster and the three new alerts (`change_ready`, `changes_requested`, `rejected`) are done; the voices were chosen by audition and the 72 lines generated (MP3, 2–7 s each, 2.5 MB in all); the five avatars picked from candidates (S.A.N.T.A.'s redone from a cyborg reference image).
 7. E. Design proposals, then the user's choice.
 8. Angular UI per the chosen design.
 9. Probe block storage, the JDK toolchain and C2C TLS. Then deploy the four apps (the broker and cloud-foundry-mcp are already up), and do an end-to-end run.

@@ -21,6 +21,7 @@ import org.tanzu.sdlc.contract.Finding;
 import org.tanzu.sdlc.contract.Plan;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.github.PullRequest;
+import org.tanzu.sdlc.pipeline.ApprovalDecision;
 import org.tanzu.sdlc.pipeline.ApprovalPacket;
 import org.tanzu.sdlc.pipeline.Candidate;
 import org.tanzu.sdlc.pipeline.Change;
@@ -163,8 +164,7 @@ public class RunEventMapper {
 			case Reviewed reviewed -> List.of(completed(stage, findings(reviewed.verdict().findings()),
 					details("headSha", reviewed.verdict().headSha(), "blocking", reviewed.verdict().blocking())));
 			case Candidate candidate -> deployed(stage, candidate);
-			case Decided decided -> List.of(completed(stage, decided.decision().kind().name(),
-					details("comment", decided.decision().comment())));
+			case Decided decided -> decided(stage, decided);
 			case PipelineOutcome outcome -> concluded(stage, outcome);
 			case null, default -> List.of(completed(stage, "", Map.of()));
 		};
@@ -185,12 +185,32 @@ public class RunEventMapper {
 		activities.add(completed(stage, summary.summary(),
 				details("headSha", summary.headSha(), "branch", summary.branch(), "files", summary.files())));
 		int iteration = change.round().iteration();
-		if (iteration > 0) {
-			activities.add(new Alert(AlertKind.FIX_APPLIED, Actor.CODER,
-					"Pushed " + shortSha(summary.headSha()) + " for round " + iteration,
-					details("headSha", summary.headSha(), "iteration", iteration, "files", summary.files().size())));
-		}
+		activities.add((iteration > 0)
+				? new Alert(AlertKind.FIX_APPLIED, Actor.CODER,
+						"Pushed " + shortSha(summary.headSha()) + " for round " + iteration,
+						details("headSha", summary.headSha(), "iteration", iteration, "files", summary.files().size()))
+				: new Alert(AlertKind.CHANGE_READY, Actor.CODER,
+						"Pushed " + shortSha(summary.headSha()) + " for review",
+						details("headSha", summary.headSha(), "branch", summary.branch(), "files",
+								summary.files().size())));
 		return activities;
+	}
+
+	/**
+	 * The owner's decision, and the narrator's word on it: asking for changes or rejecting
+	 * is announced; an approval is announced by the pull request it opens.
+	 */
+	private List<RunActivity> decided(Stage stage, Decided decided) {
+		ApprovalDecision decision = decided.decision();
+		StageCompleted done = completed(stage, decision.kind().name(), details("comment", decision.comment()));
+		return switch (decision.kind()) {
+			case APPROVED -> List.of(done);
+			case CHANGES_REQUESTED -> List.of(done, new Alert(AlertKind.CHANGES_REQUESTED, Actor.PIPELINE,
+					"Changes requested: " + decision.comment(), details("comment", decision.comment())));
+			case REJECTED -> List.of(done, new Alert(AlertKind.REJECTED, Actor.PIPELINE,
+					(decision.comment() != null) ? "Rejected: " + decision.comment() : "Rejected",
+					details("comment", decision.comment())));
+		};
 	}
 
 	private List<RunActivity> reviewed(Stage stage, ReviewReport report) {

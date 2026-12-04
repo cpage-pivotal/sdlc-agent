@@ -23,3 +23,8 @@ runs/
 
 # playwright-cli session data
 .playwright-cli/
+
+# Reference photos for the avatar illustrations (tools/media), kept out of git
+tools/media/refs/
+tools/media/candidates/
+__pycache__/

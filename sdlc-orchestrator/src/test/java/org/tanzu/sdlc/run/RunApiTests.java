@@ -157,7 +157,7 @@ class RunApiTests {
 			.andReturn();
 		await().untilAsserted(() -> assertThat(types(stream)).contains("alert:awaiting_approval"));
 		assertThat(types(stream)).startsWith("status:RUNNING", "stage.started:triage", "alert:started")
-			.contains("stage.started:implement", "stage.completed:implement", "alert:all_clear",
+			.contains("stage.started:implement", "stage.completed:implement", "alert:change_ready", "alert:all_clear",
 					"alert:deploy_succeeded", "status:AWAITING_APPROVAL");
 		assertThat(seqs(stream)).isSorted().doesNotHaveDuplicates();
 
@@ -219,7 +219,9 @@ class RunApiTests {
 		decide(id, "{\"kind\": \"REJECTED\", \"comment\": \"Not needed\"}");
 		awaitStatus(id, RunStatus.REJECTED);
 		assertThat(this.repository.find(id).orElseThrow().pullRequest()).isNull();
-		assertThat(eventTypes(id)).contains("alert:fix_applied", "decision:CHANGES_REQUESTED", "decision:REJECTED")
+		assertThat(eventTypes(id))
+			.containsSubsequence("alert:change_ready", "decision:CHANGES_REQUESTED", "alert:changes_requested",
+					"alert:fix_applied", "decision:REJECTED", "alert:rejected")
 			.doesNotContain("alert:pr_opened");
 	}
 

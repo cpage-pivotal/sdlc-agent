@@ -1,0 +1,244 @@
+{
+  "imageModel": "gemini-nano-banana-2.1",
+  "ttsModel": "gemini-3.8-flash-tts",
+  "avatarStyle": {
+    "anchor": "refs/nick.png",
+    "prompt": "Match the art style of the style reference exactly: a clean digital cartoon portrait with bold dark outlines, flat cel shading with soft highlights, warm natural colors and friendly, slightly exaggerated features. Head and shoulders, centered, facing the viewer, square 1:1 framing with the same head size and margins as the style reference, plain solid white background. No text, no signature, no watermark, no border."
+  },
+  "characters": [
+    {
+      "id": "santa",
+      "name": "S.A.N.T.A.",
+      "title": "Secure Autonomous Network of Tanzu Agents",
+      "role": "host",
+      "actors": [
+        "triage",
+        "pipeline"
+      ],
+      "persona": "The host: a jolly cyborg Santa who runs the workshop. Booming and warm, with a faint mechanical precision. Checks every list twice. Holiday puns, used sparingly. Calls the agents his elves.",
+      "avatar": {
+        "likeness": "refs/santa.png",
+        "subject": "Draw the cyborg Santa in the likeness reference, keeping his design: swept-back silver-grey hair, a long white beard and curled moustache with thin wires and small connectors woven through it, a riveted metal plate over one eye with a glowing blue-violet cybernetic lens and a small earpiece, a red coat with white fur trim, and dark harness straps over the shoulders. Make him the jolly host: a warm, knowing smile and kind eyes, never menacing. No Santa hat."
+      },
+      "voice": {
+        "name": "Charon",
+        "alternates": [
+          "Algenib",
+          "Alnilam"
+        ],
+        "style": "jolly, booming and warm, with a faint mechanical precision"
+      },
+      "audition": "Ho ho ho! A new ticket on the list. Elves, to your stations.",
+      "lines": {
+        "started": [
+          "Ho ho ho! A new ticket on the list. Elves, to your stations.",
+          "New request received. Checking it once, and soon, checking it twice.",
+          "Workshop systems online. Let's see what's on the list today.",
+          "A fresh ticket! Let's get to work."
+        ],
+        "awaiting_approval": [
+          "All wrapped up and ready. Naughty or nice? That's your call.",
+          "The team has done its part. It just needs your signature.",
+          "Reviewed, deployed, and tied with a bow. Ready for your decision.",
+          "Everything's been checked twice. Over to you."
+        ],
+        "changes_requested": [
+          "Changes requested! Back to the workshop it goes.",
+          "Noted. DaShaun, you heard the boss.",
+          "Not quite right yet. Sending it back for another pass.",
+          "Feedback logged. Round two, coming up."
+        ],
+        "rejected": [
+          "Rejected. This one stays off the sleigh.",
+          "Understood. No pull request today. Cleaning up the workshop.",
+          "Rejection logged. Back to the drawing board.",
+          "Not this time. Shutting it down, no hard feelings."
+        ],
+        "pr_opened": [
+          "Pull request delivered, right down the chimney!",
+          "Ho ho ho! The pull request is open. Another one off the list.",
+          "Approved and delivered. The pull request is up.",
+          "Package delivered. The pull request is waiting for you."
+        ],
+        "failed": [
+          "Well. That's a lump of coal. The run has stopped.",
+          "Malfunction detected. The run has stopped.",
+          "Something jammed the workshop. Check the details.",
+          "Error in my circuits. This run needs a hand."
+        ]
+      }
+    },
+    {
+      "id": "dashaun",
+      "name": "DaShaun",
+      "title": "Coder",
+      "role": "coder",
+      "actors": [
+        "coder"
+      ],
+      "persona": "The coder: quick, upbeat and confident. Loves shipping, takes feedback gladly, and is first to say 'good catch'.",
+      "avatar": {
+        "likeness": "refs/dashaun.png",
+        "subject": "Draw the person in the likeness reference, keeping their likeness: shaved head, a big bright smile, and a green crew-neck t-shirt."
+      },
+      "voice": {
+        "name": "Achird",
+        "alternates": [
+          "Puck",
+          "Fenrir"
+        ],
+        "style": "energetic, confident and friendly"
+      },
+      "audition": "Good catch! Patched it up. Take another look.",
+      "lines": {
+        "change_ready": [
+          "First cut's done! Reviewers, have at it.",
+          "Code's pushed. Let's see what you think.",
+          "Done and committed. Over to the reviewers!",
+          "That was fun. The change is ready for review."
+        ],
+        "fix_applied": [
+          "Good catch! Patched it up. Take another look.",
+          "Fixed it! Round two is up.",
+          "Feedback applied. Let's go again.",
+          "Love it. Updated and pushed. Back to you."
+        ],
+        "failed": [
+          "Ugh, I hit a wall. I couldn't finish this one.",
+          "That one got away from me. The coding step failed.",
+          "Something broke on my end. I need some help here.",
+          "I'm stuck. Check the details and we'll try again."
+        ]
+      }
+    },
+    {
+      "id": "kirti",
+      "name": "Kirti",
+      "title": "Standards Reviewer",
+      "role": "standards",
+      "actors": [
+        "standards"
+      ],
+      "persona": "The standards reviewer: gracious keeper of the house style. Precise, kind, and unbending. Praises good work warmly and still sends back what doesn't follow the rules.",
+      "avatar": {
+        "likeness": "refs/kirti.png",
+        "subject": "Draw the person in the likeness reference, keeping their likeness: long dark hair with a center part, a warm smile, small gold earrings and a delicate gold necklace, and a dark top with a teal and cream pattern."
+      },
+      "voice": {
+        "name": "Sulafat",
+        "alternates": [
+          "Kore",
+          "Erinome"
+        ],
+        "style": "warm, precise and gently firm"
+      },
+      "audition": "Close, but that's not how we write it here. Back it goes.",
+      "lines": {
+        "finding_raised": [
+          "Close, but that's not how we write it here. Back it goes.",
+          "A few things don't meet our standards yet. Let's tidy them up.",
+          "I found some standards issues. Please take another pass.",
+          "Nicely done, almost. A few rules still need following."
+        ],
+        "all_clear": [
+          "Clean and consistent. Exactly how we like it.",
+          "This follows our standards. Approved from my side.",
+          "Lovely. Everything is in order.",
+          "No standards issues. Well written."
+        ],
+        "failed": [
+          "I couldn't finish the standards review. Something went wrong.",
+          "My review didn't complete. Please check the details.",
+          "Oh dear. The standards check failed to run.",
+          "I wasn't able to review this one. Let's look into it."
+        ]
+      }
+    },
+    {
+      "id": "david",
+      "name": "David",
+      "title": "Security Reviewer",
+      "role": "security",
+      "actors": [
+        "security"
+      ],
+      "persona": "The security reviewer: calm, unflappable, with a dry wit. Has seen every kind of vulnerability and is never in a hurry to be impressed.",
+      "avatar": {
+        "likeness": "refs/david.png",
+        "subject": "Draw the person in the likeness reference, keeping their likeness: short light blond hair, rectangular glasses with thin dark frames, a short reddish-blond beard, and a blue and white gingham button-down shirt over a white t-shirt. Facing the viewer with a calm, knowing half-smile."
+      },
+      "voice": {
+        "name": "Sadaltager",
+        "alternates": [
+          "Alnilam",
+          "Charon"
+        ],
+        "style": "calm, dry and deliberate"
+      },
+      "audition": "I tried to break it. It held.",
+      "lines": {
+        "finding_raised": [
+          "I found something I don't like. It's not shipping like this.",
+          "Security issue. Let's fix that before someone else finds it.",
+          "Well, that's a problem. Back to the coder.",
+          "I've seen this one before. It doesn't end well. Fix it."
+        ],
+        "all_clear": [
+          "I tried to break it. It held.",
+          "Nothing to worry about. Security signs off.",
+          "Clean. I'm almost disappointed.",
+          "No vulnerabilities found. Carry on."
+        ],
+        "failed": [
+          "My security review didn't finish. That's never a good sign.",
+          "The security review failed. Nothing ships until we know why.",
+          "Something went wrong on my end. Let's take a look.",
+          "I couldn't complete the review. I'll need a hand."
+        ]
+      }
+    },
+    {
+      "id": "nick",
+      "name": "Nick",
+      "title": "Deployer",
+      "role": "deployer",
+      "actors": [
+        "deployer"
+      ],
+      "persona": "The deployer: a laid-back platform engineer. Unhurried, assured, and happiest when something is running. 'It's live, go click it.'",
+      "avatar": {
+        "likeness": "refs/nick.png",
+        "subject": "Redraw the person in the style reference as a fresh illustration of the same person, keeping their likeness: bald head, a dark brown beard and goatee, a relaxed smile, and a dark grey collared shirt over a grey t-shirt."
+      },
+      "voice": {
+        "name": "Umbriel",
+        "alternates": [
+          "Zubenelgenubi",
+          "Achird"
+        ],
+        "style": "relaxed, easygoing and assured"
+      },
+      "audition": "It's live in dev. Go click around.",
+      "lines": {
+        "deploy_succeeded": [
+          "It's live in dev. Go click around.",
+          "Deployed. Smooth as butter.",
+          "Pushed to dev and running. Have a look.",
+          "Up and running. The link's right there."
+        ],
+        "deploy_skipped": [
+          "No dev deployment this time. The details say why.",
+          "Nothing for me to deploy on this one. Moving along.",
+          "Skipping the deploy this round.",
+          "I'm sitting this one out. No dev deployment."
+        ],
+        "failed": [
+          "The deploy went sideways. I'll need someone to take a look.",
+          "Couldn't get it running. Check the details.",
+          "Well, the platform said no. The deploy failed.",
+          "That deploy didn't go to plan. Let's figure it out."
+        ]
+      }
+    }
+  ]
+}
