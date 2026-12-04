@@ -30,7 +30,8 @@ final class Feedback {
 	static String render(Finding finding) {
 		String where = (finding.file() == null) ? ""
 				: " `" + finding.file() + ((finding.line() != null) ? ":" + finding.line() : "") + "`";
-		return "- [" + finding.kind() + ", " + finding.severity() + "]" + where + " " + finding.title()
+		String rule = (finding.rule() != null) ? ", " + finding.rule() : "";
+		return "- [" + finding.kind() + ", " + finding.severity() + rule + "]" + where + " " + finding.title()
 				+ (finding.detail().isBlank() ? "" : "\n  " + finding.detail().strip().replace("\n", "\n  "));
 	}
 

@@ -1,5 +1,6 @@
 package org.tanzu.sdlc.host.agents;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -10,6 +11,7 @@ import com.agentclientprotocol.sdk.spec.AcpSchema;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
+import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
 
@@ -17,13 +19,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
- * A reviewer's run settings: codex, in plan mode, every permission denied, and the run's
- * toolchain in its environment block.
+ * A reviewer's run settings: codex, in plan mode, every permission denied, the run's
+ * toolchain in its environment block, and the reviewer's skills.
  */
 @SpringBootTest(properties = { "sdlc.host.role=reviewer", "spring.ai.acp.harness.runtimes.codex.env.LANG=C.UTF-8",
-		"sdlc.workspace.root=${java.io.tmpdir}/sdlc-host-role-pools" })
+		"sdlc.workspace.root=${java.io.tmpdir}/sdlc-host-role-pools",
+		"sdlc.skills.repository=https://github.com/acme/sdlc-standards" })
 class RolePoolsTests {
 
 	@Autowired
@@ -50,6 +54,13 @@ class RolePoolsTests {
 		assertThat(settings.timeout()).hasMinutes(15);
 		assertThat(settings.sessionTtl()).hasHours(12);
 		assertThat(settings.mcpServers()).isEmpty();
+		assertThat(settings.skills()).map(SkillSpec.Git.class::cast)
+			.extracting(SkillSpec.Git::name, SkillSpec.Git::url, SkillSpec.Git::ref, SkillSpec.Git::path)
+			.containsExactly(
+					tuple("security-review", URI.create("https://github.com/acme/sdlc-standards"), "main",
+							"security-review"),
+					tuple("org-standards", URI.create("https://github.com/acme/sdlc-standards"), "main",
+							"org-standards"));
 		assertThat(settings.runtimeOptions().textSection("env")).containsEntry("JAVA_HOME", "/cache/jdks/21")
 			.containsEntry("LANG", "C.UTF-8");
 	}

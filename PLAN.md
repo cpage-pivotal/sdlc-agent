@@ -108,7 +108,7 @@ triage       ChatClientAgent (Tanzu AI Models chat model), Ticket → Plan
  → implement  remote: sdlc-coder, A2A contextId = runId (the host's NAMED session),
               Plan|ReviewFeedback → ChangeSummary{headSha, files, summary}
               (the host clones/creates sdlc/<runId> on the first turn; commits and pushes after every turn)
- → reviews    AgentNodes.parallel("reviews", [security, style], SelectionPolicy.all(), merge → ReviewVerdict)
+ → reviews    AgentNodes.parallel("reviews", [security, standards], SelectionPolicy.all(), merge → ReviewVerdict)
               remote: sdlc-reviewer, one A2A agent; ReviewRequest{kind, headSha} picks the reviewer, which
               runs in its own ACP session; clones headSha → List<Finding>
  → conditionalEdge(verdict.blocking() && iteration < 3) → implement   (transformingEdge to ReviewFeedback)
@@ -324,7 +324,7 @@ Original scope:
     - `begin` takes the caller, opens or joins the run, checks capacity, and gets credentials;
     - `ask` runs a NAMED `AcpHarnessAgent<String, O>` with `PRINCIPAL` = the caller, the instructions from `agents/<name>.md`, and typed output. It says whether the session is **continuing**: the run's pool already has a session named `<agent>.…`.
   - `CoderAgent` (`ImplementRequest` → `ChangeSummary`) works on branch `sdlc/<runId>`. A new session gets the plan (with the feedback, if any); a continuing one gets only the feedback. The host commits as the user with the agent's `commitMessage`, plus `Co-authored-by: sdlc-coder` and `Sdlc-Run: <runId>`.
-  - `ReviewerAgent` (`ReviewRequest` → `ReviewReport`) delegates to `security-reviewer` or `style-reviewer`, each its own session. **Change:** the host checks out the SHA and puts the JGit diff in the prompt, since a reviewer in plan mode with every permission denied can't run `git diff`. This costs no more tokens than the agent reading the same diff as a tool result, and it saves a model round trip. How much is sent:
+  - `ReviewerAgent` (`ReviewRequest` → `ReviewReport`) delegates to `security-reviewer` or `standards-reviewer`, each its own session. **Change:** the host checks out the SHA and puts the JGit diff in the prompt, since a reviewer in plan mode with every permission denied can't run `git diff`. This costs no more tokens than the agent reading the same diff as a tool result, and it saves a model round trip. How much is sent:
     - a new session gets the plan and the whole change against the base;
     - a continuing session gets only the commits since the one it last reviewed, plus each file the whole change touches with its +/- counts. `HostRun` records the last reviewed commit per reviewer. Re-sending the full diff every round would leave near-copies of it in the session's history, re-read on every turn;
     - a continuing session whose branch no longer descends from that commit (rewritten) gets the whole change again;
@@ -362,7 +362,7 @@ Original scope:
     - the card is as described.
   - **`ReviewerSessionWireTests`**:
     - a second review in the same session gets only the new commit's patch and the file list;
-    - the security and style reviews of a commit run at once, as two sessions;
+    - the security and standards reviews of a commit run at once, as two sessions;
     - findings carry the request's kind.
   - Unit tests:
     - codec round trip through JSON;
@@ -400,12 +400,18 @@ Original scope:
   - Hosts set `terminal.enabled: false`. ACP client terminals (`terminal/*`) get only the narrowed JVM environment plus what the agent asks for, not the tier-3 block. With them off, goose and codex run commands in their own processes, which carry the run's env.
   - The deployer's `ArtifactBuilder` runs the build with the same `RunEnvironment`.
 - `agents`:
-  - `HostRole` (CODER, REVIEWER, DEPLOYER) and the role's agents (reviewer: SECURITY, STYLE);
+  - `HostRole` (CODER, REVIEWER, DEPLOYER) and the role's agents (reviewer: SECURITY, STANDARDS);
   - `RolePools`: a per-run `AcpHarnessClientPool` built from the `AcpProperties` template;
   - the `AcpHarnessAgent` builders, with `PRINCIPAL` and typed output;
-  - instructions in `src/main/resources/agents/*.md`.
+  - instructions in `src/main/resources/agents/*.md`;
+  - `SkillsProperties` (`sdlc.skills`): the organization's skills, from one Git repository (`../sdlc-standards`) on a branch, so an edit reaches the next run; which skills each role gets is config. The coder gets none, so that the reviewers visibly hold the change to the standards (a deliberate choice for the demo).
+- Standards and skills:
+  - The standards reviewer applies only the organization's rules (`org-standards` skill), the same for every repository. A repository's own conventions are its owners' and its build's to enforce. Findings cite a rule ID (`Finding.rule`), and each `ReviewReport` lists the skills and the commit of each (`SkillVersion`) that it applied.
+  - The harness installs skills into the clone (`.agents/skills/`). `workspace.InstalledSkills` keeps them out of the coder's commit (`.git/info/exclude`), keeps them across checkouts, and keeps them out of the deployer's source zip.
+  - Agents read a repository's own instruction files too (`AGENTS.md`, `.agents/`, …). The host reports each one a change touches as a non-blocking security finding (`SDLC-AGENT-001`), whatever the reviewer says.
+  - **To do in the orchestrator:** the PR description and the approval packet show the rule IDs of the findings and the skills versions the reviews applied ("Reviewed against org-standards@8ae7aaf85bd1").
 - `a2a`:
-  - one A2A agent per host, the role's typed agent wrapped in `ConvertingAgent`, behind the bridge's executor. The reviewer host's agent takes a `ReviewRequest{kind, headSha}` and delegates to the security or the style `AcpHarnessAgent`. Each has its own name, so each gets its own ACP session even though both share the pipeline's `contextId`;
+  - one A2A agent per host, the role's typed agent wrapped in `ConvertingAgent`, behind the bridge's executor. The reviewer host's agent takes a `ReviewRequest{kind, headSha}` and delegates to the security or the standards `AcpHarnessAgent`. Each has its own name, so each gets its own ACP session even though both share the pipeline's `contextId`;
   - the agent card (bearer security scheme, streaming capability);
   - `contextId` = the pipeline's run id, so the NAMED session is stable across turns;
   - `RunCapacity`;

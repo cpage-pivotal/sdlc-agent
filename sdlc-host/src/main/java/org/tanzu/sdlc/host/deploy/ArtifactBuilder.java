@@ -20,6 +20,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
+import org.tanzu.sdlc.host.workspace.InstalledSkills;
 
 /**
  * Builds what a dev deployment pushes, from the run's clone:
@@ -29,7 +30,8 @@ import org.tanzu.sdlc.host.toolchain.RunEnvironment;
  * <li>a Gradle project, with its wrapper: {@code ./gradlew bootJar} (or
  * {@code assemble}), and the jar from {@code build/libs};</li>
  * <li>anything else: the source tree as a zip, for a buildpack that builds from source
- * (Node, Python, Go, static files).</li>
+ * (Node, Python, Go, static files), without the skills the agent harness installed into
+ * the clone.</li>
  * </ul>
  * Builds run with the run's toolchain environment, and their output is kept in a log
  * next to the artifact.
@@ -133,7 +135,8 @@ final class ArtifactBuilder {
 	}
 
 	/**
-	 * The source tree, without git's files and build output.
+	 * The source tree, without git's files, build output, or the skills the agent harness
+	 * installed into the clone.
 	 */
 	private static Artifact source(Path repository, Path into) throws IOException {
 		Path zip = into.resolve("source.zip");
@@ -142,8 +145,9 @@ final class ArtifactBuilder {
 
 			@Override
 			public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) {
-				return (!dir.equals(repository) && NOT_SOURCE.contains(dir.getFileName().toString()))
-						? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+				boolean skip = !dir.equals(repository) && (NOT_SOURCE.contains(dir.getFileName().toString())
+						|| InstalledSkills.isInstalled(repository, dir));
+				return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
 			}
 
 			@Override

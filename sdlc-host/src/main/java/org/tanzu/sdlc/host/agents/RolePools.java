@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.springaicommunity.acp.harness.boot.AcpProperties;
@@ -11,6 +12,7 @@ import org.springaicommunity.acp.harness.client.AcpHarnessClientPool;
 import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
 import org.springaicommunity.acp.harness.config.McpServerSpec;
 import org.springaicommunity.acp.harness.config.RuntimeOptions;
+import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
 import org.springaicommunity.acp.harness.permission.PermissionPolicy;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
@@ -26,6 +28,8 @@ import org.tanzu.sdlc.host.toolchain.RunEnvironment;
  * block, which every adapter applies last;</li>
  * <li>the role decides the MCP servers (the broker supplies their URL and the user's
  * credential), the mode and the permission policy;</li>
+ * <li>the agents get the role's skills ({@link SkillsProperties}), not the template's,
+ * which would give every role the same ones;</li>
  * <li>sessions live as long as the run may stay idle, so the coder's session survives
  * the wait for an approval.</li>
  * </ul>
@@ -38,12 +42,16 @@ public final class RolePools {
 
 	private final AcpProperties template;
 
+	private final List<SkillSpec> skills;
+
 	private final AgentConnector connector;
 
-	public RolePools(HostRole role, AcpHarnessRuntime runtime, AcpProperties template, AgentConnector connector) {
+	public RolePools(HostRole role, AcpHarnessRuntime runtime, AcpProperties template, List<SkillSpec> skills,
+			AgentConnector connector) {
 		this.role = role;
 		this.runtime = runtime;
 		this.template = template;
+		this.skills = List.copyOf(skills);
 		this.connector = connector;
 	}
 
@@ -67,7 +75,7 @@ public final class RolePools {
 			.provider(t.toProviderSpec())
 			.mode((this.role.mode() != null) ? this.role.mode() : t.mode())
 			.mcpServers(this.role.mcpServers().stream().<McpServerSpec>map(n -> McpServerSpec.Http.provided(n, Map.of())).toList())
-			.skills(t.toSkillSpecs())
+			.skills(this.skills)
 			.mcp(t.toMcpSettings().withCredentials(credentials))
 			.permissions(this.role.autoApprove() ? PermissionPolicy.autoApprove() : PermissionPolicy.deny())
 			.filesystem(t.toFileSystemAccess())

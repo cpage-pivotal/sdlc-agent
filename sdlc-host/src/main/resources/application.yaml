@@ -43,6 +43,20 @@ sdlc:
   host:
     # coder | reviewer | deployer
     role: ${SDLC_HOST_ROLE:coder}
+  skills:
+    # The organization's skills: one Git repository, kept apart from this codebase by the people who own
+    # the standards. Each run fetches them, so with a branch as the ref a change to a skill reaches the
+    # next run. Set SDLC_SKILLS_REPOSITORY empty for no skills.
+    repository: ${SDLC_SKILLS_REPOSITORY:https://github.com/cpage-pivotal/sdlc-standards}
+    ref: ${SDLC_SKILLS_REF:main}
+    token: ${SDLC_SKILLS_TOKEN:}
+    # Each role's skills, by their directory in the repository. The coder gets none, so that the reviewers
+    # are the ones who hold the change to the standards. The agents' instructions (agents/*.md) name
+    # org-standards, security-review and cf-dev-deploy: rename one here, rename it there.
+    roles:
+      coder: []
+      reviewer: [security-review, org-standards]
+      deployer: [cf-dev-deploy]
   identity:
     issuer-uri: ${OIDC_ISSUER_URI:}
     # Only tokens the orchestrator obtained (their azp) are accepted

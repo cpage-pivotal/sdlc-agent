@@ -3,7 +3,10 @@ package org.tanzu.sdlc.host.agents;
 import java.util.List;
 
 import org.springaicommunity.acp.harness.boot.AcpProperties;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientFactory;
+import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.observation.AcpHarnessObservations;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
 import org.tanzu.agent.a2a.server.A2aCallers;
@@ -23,8 +26,10 @@ import org.springframework.context.annotation.Configuration;
  * reviewer are declared here, the deployer with the rest of the deploy feature.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(HostProperties.class)
+@EnableConfigurationProperties({ HostProperties.class, SkillsProperties.class })
 class AgentsConfiguration {
+
+	private static final Log logger = LogFactory.getLog(AgentsConfiguration.class);
 
 	@Bean
 	AgentConnector agentConnector(ObjectProvider<AcpHarnessObservations> observations) {
@@ -34,13 +39,33 @@ class AgentsConfiguration {
 
 	@Bean
 	RolePools rolePools(HostProperties host, List<AcpHarnessRuntime> runtimes, AcpProperties template,
-			AgentConnector connector) {
+			SkillsProperties skills, AgentConnector connector) {
 		String id = host.role().runtimeId();
 		AcpHarnessRuntime runtime = runtimes.stream()
 			.filter(r -> r.id().equals(id))
 			.findFirst()
 			.orElseThrow(() -> new IllegalStateException("No ACP runtime '" + id + "' for role " + host.role()));
-		return new RolePools(host.role(), runtime, template, connector);
+		return new RolePools(host.role(), runtime, template, roleSkills(host.role(), skills, template), connector);
+	}
+
+	/**
+	 * The role's skills. The harness's own {@code skills} would go to every role, so they
+	 * are refused rather than ignored.
+	 */
+	static List<SkillSpec> roleSkills(HostRole role, SkillsProperties skills, AcpProperties template) {
+		if (!template.toSkillSpecs().isEmpty()) {
+			throw new IllegalStateException("spring.ai.acp.harness.skills would give every role the same skills; "
+					+ "list each role's under sdlc.skills.roles instead");
+		}
+		List<SkillSpec> specs = skills.forRole(role);
+		if (specs.isEmpty() && !skills.namesFor(role).isEmpty()) {
+			logger.warn("sdlc.skills.repository (SDLC_SKILLS_REPOSITORY) is not set, so the " + role.appName()
+					+ " agents get none of their skills " + skills.namesFor(role));
+		}
+		else if (!specs.isEmpty()) {
+			logger.info("The " + role.appName() + " agents get " + specs.stream().map(SkillSpec::describe).toList());
+		}
+		return specs;
 	}
 
 	@Bean
@@ -67,8 +92,9 @@ class AgentsConfiguration {
 	@ConditionalOnProperty(name = "sdlc.host.role", havingValue = "reviewer")
 	RoleAgent reviewerAgent(RunTurns turns) {
 		return new RoleAgent(new ReviewerAgent(turns),
-				"Reviews a commit of the run's branch for security or style, and reports findings",
-				List.of("review", "security", "style"));
+				"Reviews a commit of the run's branch for security or against the organization's standards, "
+						+ "and reports findings",
+				List.of("review", "security", "standards"));
 	}
 
 }

@@ -1,5 +1,6 @@
 package org.tanzu.sdlc.host.agents;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -22,8 +23,9 @@ import org.springframework.core.ParameterizedTypeReference;
 /**
  * A reviewer: one codex turn, in plan mode with every permission denied, on a commit of
  * the run's branch. The request's kind picks the reviewer, each its own agent with its
- * own session: the security and the style reviews of a commit run at once, as two tasks
- * of the run, on one clone.
+ * own session: the security and the standards reviews of a commit run at once, as two
+ * tasks of the run, on one clone. Both apply the organization's skills, and the report
+ * says which commit of them it applied.
  *
  * <p>
  * The host gives the reviewer the diff, so it needs no shell to see the change; it reads
@@ -32,6 +34,11 @@ import org.springframework.core.ParameterizedTypeReference;
  * commits since, and the list of the files the whole change touches: it has the earlier
  * diff in its history already. A patch longer than {@link #MAX_DIFF} is left out, and
  * the reviewer opens the files it lists.
+ *
+ * <p>
+ * The security review also carries the host's own findings: every file the change
+ * touches that agents read as instructions ({@link AgentInstructionFiles}), whatever the
+ * reviewer, which read them too, says.
  */
 public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewReport> {
 
@@ -66,12 +73,17 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 			ReviewerReport report = this.turns.ask(turn, context, agent, ReviewerReport.class,
 					continuing -> prompt(request, change, continuing ? since : Optional.empty(), continuing));
 			turn.run().reviewed(agent, request.headSha());
-			List<Finding> findings = Objects.requireNonNullElse(report.findings(), List.<ReviewerReport.Problem>of())
+			List<Finding> findings = new ArrayList<>();
+			if (request.kind() == ReviewKind.SECURITY) {
+				findings.addAll(AgentInstructionFiles.findings(change));
+			}
+			Objects.requireNonNullElse(report.findings(), List.<ReviewerReport.Problem>of())
 				.stream()
-				.map(p -> new Finding(request.kind(), p.severity(), p.file(), p.line(), p.title(),
+				.map(p -> new Finding(request.kind(), p.severity(), p.rule(), p.file(), p.line(), p.title(),
 						Objects.requireNonNullElse(p.detail(), "")))
-				.toList();
-			return new ReviewReport(request.kind(), request.headSha(), findings, report.summary());
+				.forEach(findings::add);
+			return new ReviewReport(request.kind(), request.headSha(), findings, report.summary(),
+					workspace.installedSkills());
 		}
 	}
 

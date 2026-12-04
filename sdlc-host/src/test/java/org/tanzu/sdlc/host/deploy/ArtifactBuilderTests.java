@@ -11,6 +11,7 @@ import java.util.zip.ZipInputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springaicommunity.acp.harness.skill.SkillInstaller;
 import org.tanzu.sdlc.host.deploy.ArtifactBuilder.Artifact;
 import org.tanzu.sdlc.host.deploy.ArtifactBuilder.BuildFailedException;
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
@@ -110,6 +111,21 @@ class ArtifactBuilderTests {
 		Artifact artifact = this.builder.build(this.repo, this.out, RunEnvironment.none());
 		assertThat(artifact.kind()).isEqualTo(Artifact.Kind.SOURCE);
 		assertThat(entries(artifact.file())).containsExactlyInAnyOrder("package.json", "src/index.js");
+	}
+
+	@Test
+	void leavesTheSkillsTheHarnessInstalledOutOfTheSource() throws IOException {
+		Files.writeString(this.repo.resolve("package.json"), "{}");
+		Path installed = this.repo.resolve(".agents/skills/cf-dev-deploy");
+		Files.createDirectories(installed);
+		Files.writeString(installed.resolve("SKILL.md"), "x");
+		Files.writeString(installed.resolve(SkillInstaller.MARKER), "x");
+		// The repository's own skill is its source like any other file
+		Files.createDirectories(this.repo.resolve(".agents/skills/own"));
+		Files.writeString(this.repo.resolve(".agents/skills/own/SKILL.md"), "x");
+
+		Artifact artifact = this.builder.build(this.repo, this.out, RunEnvironment.none());
+		assertThat(entries(artifact.file())).containsExactlyInAnyOrder("package.json", ".agents/skills/own/SKILL.md");
 	}
 
 	private void wrapper(String name, String script) throws IOException {

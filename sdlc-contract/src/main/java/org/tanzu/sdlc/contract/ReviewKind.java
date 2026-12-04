@@ -8,7 +8,11 @@ public enum ReviewKind {
 	/** Vulnerabilities, secrets, unsafe input handling. */
 	SECURITY,
 
-	/** Readability, conventions, tests. */
-	STYLE
+	/**
+	 * The organization's standards, the same for every repository, as its skills write
+	 * them down. A repository's own conventions are its build's to enforce, not this
+	 * review's.
+	 */
+	STANDARDS
 
 }

@@ -40,6 +40,7 @@ import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.failure.FailureReason;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
 import org.tanzu.sdlc.contract.Repo;
+import org.tanzu.sdlc.contract.SkillVersion;
 
 /**
  * One run's files on the volume: the clone the agent works in ({@link #repository()}),
@@ -51,6 +52,9 @@ import org.tanzu.sdlc.contract.Repo;
  * turn the host commits what changed, as the user, and pushes the branch;</li>
  * <li>a reviewer's or the deployer's clone is a commit of that branch, detached.</li>
  * </ul>
+ * The skills the agent harness installs into the clone are the run's, not the
+ * repository's: a commit leaves them out, and a checkout keeps them
+ * ({@link InstalledSkills}).
  * Calls are serialized: two reviewers of one run share its clone.
  */
 public final class RunWorkspace {
@@ -140,13 +144,22 @@ public final class RunWorkspace {
 					throw new TaskFailedException(REPOSITORY_UNAVAILABLE,
 							"Commit " + sha + " is not in " + repo.fullName() + ".");
 				}
+				excludeInstalledSkills(repository);
 				if (commit.equals(repository.resolve("HEAD")) && git.status().call().isClean()) {
 					// Another task of the run (the other reviewer) checked it out
 					return;
 				}
-				git.reset().setMode(ResetCommand.ResetType.HARD).call();
-				git.clean().setCleanDirectories(true).setForce(true).setIgnore(false).call();
-				git.checkout().setName(commit.name()).setForced(true).call();
+				InstalledSkills.Aside skills = InstalledSkills.moveAside(repository(),
+						this.directory.resolve("skills-aside"));
+				try {
+					git.reset().setMode(ResetCommand.ResetType.HARD).call();
+					git.clean().setCleanDirectories(true).setForce(true).setIgnore(false).call();
+					git.checkout().setName(commit.name()).setForced(true).call();
+				}
+				finally {
+					skills.restore();
+				}
+				excludeInstalledSkills(repository);
 			}
 		});
 	}
@@ -161,6 +174,7 @@ public final class RunWorkspace {
 			GitAuth auth) {
 		return call("commit and push", () -> {
 			try (Git git = open()) {
+				excludeInstalledSkills(git.getRepository());
 				git.add().addFilepattern(".").call();
 				git.add().addFilepattern(".").setUpdate(true).call();
 				boolean changed = !git.status().call().isClean();
@@ -263,6 +277,18 @@ public final class RunWorkspace {
 	}
 
 	/**
+	 * The skills the agent harness installed into the clone, and the commit of each.
+	 */
+	public synchronized List<SkillVersion> installedSkills() {
+		try {
+			return InstalledSkills.versions(repository());
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+	}
+
+	/**
 	 * The commit the clone has checked out.
 	 */
 	public synchronized String head() {
@@ -285,6 +311,13 @@ public final class RunWorkspace {
 			.setFs(NoHooksFs.INSTANCE)
 			.call()
 			.close();
+	}
+
+	/**
+	 * Keeps the skills the agent harness installed out of git's view of the clone.
+	 */
+	private void excludeInstalledSkills(Repository repository) throws IOException {
+		InstalledSkills.exclude(repository(), repository.getDirectory().toPath());
 	}
 
 	private Git open() throws IOException {

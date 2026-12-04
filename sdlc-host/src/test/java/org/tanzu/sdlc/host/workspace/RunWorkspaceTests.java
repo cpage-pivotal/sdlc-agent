@@ -1,6 +1,7 @@
 package org.tanzu.sdlc.host.workspace;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +12,11 @@ import org.eclipse.jgit.lib.PersonIdent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springaicommunity.acp.harness.config.SkillSpec;
+import org.springaicommunity.acp.harness.skill.SkillFetcher;
+import org.springaicommunity.acp.harness.skill.SkillInstaller;
 import org.tanzu.sdlc.contract.Repo;
+import org.tanzu.sdlc.contract.SkillVersion;
 import org.tanzu.sdlc.host.TestHosts;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.Commit;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
@@ -122,6 +127,81 @@ class RunWorkspaceTests {
 	}
 
 	@Test
+	void leavesTheSkillsTheHarnessInstalledOutOfTheCommit() throws IOException {
+		RunWorkspace workspace = new RunWorkspace(this.tmp.resolve("run"), FILES);
+		workspace.openBranch(this.repo, "sdlc/run-1", GitAuth.anonymous());
+		installSkill(workspace, "org-standards");
+		// The repository's own skill, which the coder may change like any other file
+		Path own = workspace.repository().resolve(".agents/skills/own/SKILL.md");
+		Files.createDirectories(own.getParent());
+		Files.writeString(own, "---\nname: own\n---\n");
+		Files.writeString(workspace.repository().resolve("Health.java"), "class Health {}\n");
+
+		Commit commit = workspace.commitAndPush(this.repo, "sdlc/run-1", "Add\n", ALICE, GitAuth.anonymous());
+		assertThat(commit.files()).containsExactlyInAnyOrder("Health.java", ".agents/skills/own/SKILL.md");
+		assertThat(workspace.repository().resolve(".agents/skills/org-standards/SKILL.md")).exists();
+
+		// Only the installed skill left: nothing to commit
+		assertThat(workspace.commitAndPush(this.repo, "sdlc/run-1", "Nothing\n", ALICE, GitAuth.anonymous())
+			.committed()).isFalse();
+	}
+
+	@Test
+	void keepsTheSkillsTheHarnessInstalledAcrossCheckouts() throws IOException {
+		RunWorkspace coder = new RunWorkspace(this.tmp.resolve("coder"), FILES);
+		coder.openBranch(this.repo, "sdlc/run-1", GitAuth.anonymous());
+		Files.writeString(coder.repository().resolve("App.java"), "class App { int port = 8080; }\n");
+		String first = coder.commitAndPush(this.repo, "sdlc/run-1", "Port\n", ALICE, GitAuth.anonymous()).headSha();
+		Files.writeString(coder.repository().resolve("App.java"), "class App { int port = 8081; }\n");
+		String second = coder.commitAndPush(this.repo, "sdlc/run-1", "Fix\n", ALICE, GitAuth.anonymous())
+			.headSha();
+
+		RunWorkspace reviewer = new RunWorkspace(this.tmp.resolve("reviewer"), FILES);
+		reviewer.checkout(this.repo, first, GitAuth.anonymous());
+		Path skill = installSkill(reviewer, "org-standards");
+
+		// The other reviewer of the commit: the clone is clean, so it is left as it is
+		reviewer.checkout(this.repo, first, GitAuth.anonymous());
+		assertThat(skill.resolve("SKILL.md")).exists();
+
+		// The next commit: leftovers go, the installed skill stays
+		Files.writeString(reviewer.repository().resolve("Stray.java"), "x");
+		reviewer.checkout(this.repo, second, GitAuth.anonymous());
+		assertThat(reviewer.head()).isEqualTo(second);
+		assertThat(reviewer.repository().resolve("Stray.java")).doesNotExist();
+		assertThat(skill.resolve("SKILL.md")).exists();
+		assertThat(skill.resolve(SkillInstaller.MARKER)).exists();
+		assertThat(this.tmp.resolve("reviewer/skills-aside")).doesNotExist();
+	}
+
+	@Test
+	void saysWhichCommitEachInstalledSkillCameFrom() throws IOException {
+		RunWorkspace workspace = new RunWorkspace(this.tmp.resolve("run"), FILES);
+		workspace.openBranch(this.repo, "sdlc/run-1", GitAuth.anonymous());
+		String sha = "8ae7aaf85bd1283dedb449d7fdb2192e05e27b5a";
+		// The harness's own installer, with a fetcher standing in for Git
+		SkillFetcher fetcher = (skill, into) -> {
+			try {
+				Path directory = Files.createDirectories(into.resolve(skill.name()));
+				Files.writeString(directory.resolve("SKILL.md"),
+						"---\nname: " + skill.name() + "\ndescription: Standards\n---\n");
+				return new SkillFetcher.Fetched(directory, sha);
+			}
+			catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
+		};
+		new SkillInstaller(fetcher).install(workspace.repository(),
+				List.of(SkillSpec.Git.of(URI.create("https://github.com/acme/standards"), "org-standards")));
+		// The repository's own skill isn't one of them
+		Path own = workspace.repository().resolve(".agents/skills/own/SKILL.md");
+		Files.createDirectories(own.getParent());
+		Files.writeString(own, "---\nname: own\n---\n");
+
+		assertThat(workspace.installedSkills()).containsExactly(new SkillVersion("org-standards", sha));
+	}
+
+	@Test
 	void runsNoHooksFromTheRepository() throws IOException {
 		RunWorkspace workspace = new RunWorkspace(this.tmp.resolve("run"), FILES);
 		workspace.openBranch(this.repo, "sdlc/run-1", GitAuth.anonymous());
@@ -135,6 +215,15 @@ class RunWorkspaceTests {
 		assertThat(workspace.commitAndPush(this.repo, "sdlc/run-1", "Add\n", ALICE, GitAuth.anonymous()).committed())
 			.isTrue();
 		assertThat(marker).doesNotExist();
+	}
+
+	/** A skill as the harness installs it: in the clone, with its marker. */
+	private static Path installSkill(RunWorkspace workspace, String name) throws IOException {
+		Path skill = SkillInstaller.skillsDirectory(workspace.repository()).resolve(name);
+		Files.createDirectories(skill);
+		Files.writeString(skill.resolve("SKILL.md"), "---\nname: " + name + "\n---\n");
+		Files.writeString(skill.resolve(SkillInstaller.MARKER), "classpath:skills/" + name + "\n");
+		return skill;
 	}
 
 	private String originRef(String ref) throws IOException {

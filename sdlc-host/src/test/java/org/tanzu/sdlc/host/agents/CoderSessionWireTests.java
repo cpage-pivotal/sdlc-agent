@@ -142,7 +142,7 @@ class CoderSessionWireTests {
 		// The agent changed a file; the host commits it as the user on the next turn
 		Files.writeString(this.volume.run(runId).resolve("repo").resolve("Health.java"), "class Health {}\n");
 
-		Finding finding = new Finding(ReviewKind.SECURITY, Severity.HIGH, "Health.java", 1, "Leaks the version",
+		Finding finding = new Finding(ReviewKind.SECURITY, Severity.HIGH, "SEC-DATA-002", "Health.java", 1, "Leaks the version",
 				"Drop the build version from the response");
 		ImplementRequest fix = new ImplementRequest(plan, new ReviewFeedback(1, List.of(finding), null));
 		Outcome second = run(remote("token-alice"), fix, runId);
@@ -157,7 +157,8 @@ class CoderSessionWireTests {
 		assertThat(agent.newSessions()).hasSize(1);
 		assertThat(agent.promptTexts()).hasSize(2);
 		assertThat(agent.promptTexts().get(0)).contains("[system]", "# Add a health check", "sdlc/" + runId);
-		assertThat(agent.promptTexts().get(1)).contains("Leaks the version", "Changes requested (round 1)")
+		assertThat(agent.promptTexts().get(1))
+			.contains("[SECURITY, HIGH, SEC-DATA-002] `Health.java:1` Leaks the version", "Changes requested (round 1)")
 			.doesNotContain("[system]", "# Add a health check");
 
 		// The session belongs to the user whose token the orchestrator forwarded
