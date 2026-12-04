@@ -3,6 +3,7 @@ package org.tanzu.sdlc.host.agents;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.tanzu.sdlc.contract.Finding;
 import org.tanzu.sdlc.contract.ReviewKind;
@@ -10,6 +11,8 @@ import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.ReviewRequest;
 import org.tanzu.sdlc.host.agents.RunTurns.Turn;
 import org.tanzu.sdlc.host.workspace.RunWorkspace;
+import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
+import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
 
 import org.springframework.ai.agent.AbstractAgent;
 import org.springframework.ai.agent.AbstractAgentBuilder;
@@ -23,8 +26,12 @@ import org.springframework.core.ParameterizedTypeReference;
  * of the run, on one clone.
  *
  * <p>
- * The host gives the reviewer the diff against the base branch, so it needs no shell to
- * see the change; it reads the rest of the clone with its own tools.
+ * The host gives the reviewer the diff, so it needs no shell to see the change; it reads
+ * the rest of the clone with its own tools. A new session gets the whole change against
+ * the base branch. A session that reviewed an earlier commit of the branch gets only the
+ * commits since, and the list of the files the whole change touches: it has the earlier
+ * diff in its history already. A patch longer than {@link #MAX_DIFF} is left out, and
+ * the reviewer opens the files it lists.
  */
 public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewReport> {
 
@@ -51,9 +58,14 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 			RunWorkspace workspace = turn.run().workspace();
 			turn.run().repo(request.repo());
 			workspace.checkout(request.repo(), request.headSha(), turn.git());
-			String diff = workspace.diff(request.repo().baseBranch(), MAX_DIFF);
-			ReviewerReport report = this.turns.ask(turn, context, agent(request.kind()), ReviewerReport.class,
-					continuing -> prompt(request, diff, continuing));
+			String agent = agent(request.kind());
+			Diff change = workspace.diffAgainstBase(request.repo().baseBranch(), MAX_DIFF);
+			String lastReviewed = turn.run().lastReviewed(agent);
+			Optional<Diff> since = (lastReviewed != null) ? workspace.diffSince(lastReviewed, MAX_DIFF)
+					: Optional.empty();
+			ReviewerReport report = this.turns.ask(turn, context, agent, ReviewerReport.class,
+					continuing -> prompt(request, change, continuing ? since : Optional.empty(), continuing));
+			turn.run().reviewed(agent, request.headSha());
 			List<Finding> findings = Objects.requireNonNullElse(report.findings(), List.<ReviewerReport.Problem>of())
 				.stream()
 				.map(p -> new Finding(request.kind(), p.severity(), p.file(), p.line(), p.title(),
@@ -63,13 +75,21 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 		}
 	}
 
-	static String prompt(ReviewRequest request, String diff, boolean continuing) {
+	/**
+	 * The prompt for a review.
+	 * @param change the whole change against the base branch
+	 * @param since the change since the commit this session last reviewed, if it did
+	 * and the branch still descends from it
+	 * @param continuing whether the session lives on from an earlier review
+	 */
+	static String prompt(ReviewRequest request, Diff change, Optional<Diff> since, boolean continuing) {
+		String base = request.repo().baseBranch();
 		StringBuilder text = new StringBuilder();
 		if (continuing) {
 			text.append("The coder changed the branch after your last review. Review commit ")
 				.append(request.headSha())
-				.append(" again, now checked out. Report what is still wrong or newly wrong; ")
-				.append("leave out what was fixed.\n\n");
+				.append(", now checked out. Report what is still wrong or newly wrong, ")
+				.append("in the whole change; leave out what was fixed.\n\n");
 		}
 		else {
 			text.append("Review commit ").append(request.headSha()).append(" of ").append(request.repo().fullName())
@@ -80,9 +100,52 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 		if (!request.changeSummary().isBlank()) {
 			text.append("## What the coder says it did\n\n").append(request.changeSummary().strip()).append("\n\n");
 		}
-		text.append("## The change against `").append(request.repo().baseBranch()).append("`\n\n");
-		text.append(diff.isBlank() ? "(No changes.)\n" : "```diff\n" + diff + "\n```\n");
+		if (since.isPresent()) {
+			Diff recent = since.get();
+			text.append("## What changed since your last review (").append(shortSha(recent.from())).append(")\n\n");
+			if (recent.isEmpty()) {
+				text.append("Nothing: it is the commit you reviewed. Report your findings for it again.\n\n");
+			}
+			else {
+				appendDiff(text, recent);
+			}
+			text.append("## All the files the change touches against `").append(base).append("`\n\n");
+			appendFiles(text, change);
+		}
+		else {
+			text.append("## The change against `").append(base).append("`\n\n");
+			appendDiff(text, change);
+		}
 		return text.toString();
+	}
+
+	private static void appendDiff(StringBuilder text, Diff diff) {
+		if (diff.isEmpty()) {
+			text.append("(No changes.)\n");
+			return;
+		}
+		if (diff.patch() != null) {
+			text.append("```diff\n").append(diff.patch().stripTrailing()).append("\n```\n\n");
+			return;
+		}
+		text.append("The diff is too long to include. Read these files in your working directory:\n\n");
+		appendFiles(text, diff);
+	}
+
+	private static void appendFiles(StringBuilder text, Diff diff) {
+		if (diff.isEmpty()) {
+			text.append("(None.)\n\n");
+			return;
+		}
+		for (FileChange file : diff.files()) {
+			text.append("- `").append(file.path()).append("` (").append(file.change()).append(", +")
+				.append(file.added()).append(" -").append(file.removed()).append(")\n");
+		}
+		text.append("\n");
+	}
+
+	private static String shortSha(String sha) {
+		return (sha.length() > 12) ? sha.substring(0, 12) : sha;
 	}
 
 	static final class Builder extends AbstractAgentBuilder<Builder> {

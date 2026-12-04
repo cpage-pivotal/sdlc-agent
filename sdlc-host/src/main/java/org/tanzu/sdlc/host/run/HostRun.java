@@ -38,6 +38,8 @@ public final class HostRun {
 
 	private final Map<String, Agent<?, ?>> agents = new ConcurrentHashMap<>();
 
+	private final Map<String, String> reviewed = new ConcurrentHashMap<>();
+
 	private volatile Instant lastUsed;
 
 	private volatile @Nullable Repo repo;
@@ -128,6 +130,21 @@ public final class HostRun {
 	@SuppressWarnings("unchecked")
 	public <A extends Agent<?, ?>> A agent(String name, Supplier<A> build) {
 		return (A) this.agents.computeIfAbsent(name, n -> build.get());
+	}
+
+	/**
+	 * The commit the given agent last reviewed in this run, if it did.
+	 */
+	public @Nullable String lastReviewed(String agent) {
+		return this.reviewed.get(agent);
+	}
+
+	/**
+	 * Records that the given agent reviewed a commit, so that its next review, in the
+	 * same session, can be sent only what changed since.
+	 */
+	public void reviewed(String agent, String sha) {
+		this.reviewed.put(agent, sha);
 	}
 
 	boolean idleSince(Instant cutoff) {

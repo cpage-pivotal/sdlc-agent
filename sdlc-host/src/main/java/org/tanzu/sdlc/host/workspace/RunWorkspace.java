@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 import org.eclipse.jgit.api.CreateBranchCommand;
@@ -18,6 +20,7 @@ import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.TransportException;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
+import org.eclipse.jgit.diff.Edit;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.RevisionSyntaxException;
@@ -193,27 +196,70 @@ public final class RunWorkspace {
 
 	/**
 	 * The changes of the checked-out commit against the base branch, from where it left
-	 * the base branch, as a unified diff of at most the given length.
+	 * the base branch.
+	 * @param maxPatch the longest patch to include; a longer one is left out, and the
+	 * files are listed only
 	 */
-	public synchronized String diff(String baseBranch, int maxLength) {
+	public synchronized Diff diffAgainstBase(String baseBranch, int maxPatch) {
 		return call("diff against " + baseBranch, () -> {
-			try (Git git = open(); ObjectReader reader = git.getRepository().newObjectReader()) {
+			try (Git git = open()) {
 				Repository repository = git.getRepository();
 				ObjectId head = repository.resolve("HEAD");
 				RevCommit mergeBase = mergeBase(repository, baseBranch, head);
-				if (mergeBase == null) {
-					return "";
-				}
-				ByteArrayOutputStream out = new ByteArrayOutputStream();
-				try (DiffFormatter formatter = new DiffFormatter(out); RevWalk walk = new RevWalk(repository)) {
-					formatter.setRepository(repository);
-					formatter.format(mergeBase.getTree(), walk.parseCommit(head).getTree());
-				}
-				String diff = out.toString(StandardCharsets.UTF_8);
-				return (diff.length() <= maxLength) ? diff : diff.substring(0, maxLength)
-						+ "\n[The diff goes on: read the changed files in the workspace.]\n";
+				return (mergeBase != null) ? diff(repository, mergeBase, head, maxPatch)
+						: new Diff(head.name(), List.of(), "");
 			}
 		});
+	}
+
+	/**
+	 * The changes of the checked-out commit since an earlier commit of the branch.
+	 * @param maxPatch the longest patch to include; a longer one is left out, and the
+	 * files are listed only
+	 * @return empty if the clone doesn't have that commit, or the checked-out commit
+	 * doesn't descend from it (the branch was rewritten)
+	 */
+	public synchronized Optional<Diff> diffSince(String sha, int maxPatch) {
+		return call("diff since " + sha, () -> {
+			try (Git git = open(); RevWalk walk = new RevWalk(git.getRepository())) {
+				Repository repository = git.getRepository();
+				ObjectId since = resolveCommit(repository, sha);
+				ObjectId head = repository.resolve("HEAD");
+				if (since == null || !walk.isMergedInto(walk.parseCommit(since), walk.parseCommit(head))) {
+					return Optional.empty();
+				}
+				return Optional.of(diff(repository, walk.parseCommit(since), head, maxPatch));
+			}
+		});
+	}
+
+	private static Diff diff(Repository repository, RevCommit from, ObjectId to, int maxPatch) throws IOException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (DiffFormatter formatter = new DiffFormatter(out); RevWalk walk = new RevWalk(repository)) {
+			formatter.setRepository(repository);
+			formatter.setDetectRenames(true);
+			List<DiffEntry> entries = formatter.scan(walk.parseCommit(from).getTree(), walk.parseCommit(to).getTree());
+			List<FileChange> files = new ArrayList<>();
+			for (DiffEntry entry : entries) {
+				int added = 0;
+				int removed = 0;
+				for (Edit edit : formatter.toFileHeader(entry).toEditList()) {
+					added += edit.getLengthB();
+					removed += edit.getLengthA();
+				}
+				files.add(new FileChange(
+						(entry.getChangeType() == DiffEntry.ChangeType.DELETE) ? entry.getOldPath() : entry.getNewPath(),
+						entry.getChangeType().name().toLowerCase(Locale.ROOT), added, removed));
+			}
+			String patch = null;
+			if (maxPatch > 0) {
+				formatter.format(entries);
+				formatter.flush();
+				String text = out.toString(StandardCharsets.UTF_8);
+				patch = (text.length() <= maxPatch) ? text : null;
+			}
+			return new Diff(from.name(), files, patch);
+		}
 	}
 
 	/**
@@ -340,6 +386,33 @@ public final class RunWorkspace {
 	private interface GitAction {
 
 		void call() throws GitAPIException, IOException;
+
+	}
+
+	/**
+	 * Changes between two commits.
+	 *
+	 * @param from the earlier commit
+	 * @param files what changed, file by file
+	 * @param patch the unified diff, or null if it was longer than asked for
+	 */
+	public record Diff(String from, List<FileChange> files, @Nullable String patch) {
+
+		public boolean isEmpty() {
+			return this.files.isEmpty();
+		}
+
+	}
+
+	/**
+	 * One file's change.
+	 *
+	 * @param path the file's path (the old one for a deletion)
+	 * @param change add, modify, delete, rename or copy
+	 * @param added lines added
+	 * @param removed lines removed
+	 */
+	public record FileChange(String path, String change, int added, int removed) {
 
 	}
 

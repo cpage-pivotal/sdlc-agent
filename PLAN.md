@@ -323,7 +323,19 @@ Original scope:
     - `begin` takes the caller, opens or joins the run, checks capacity, and gets credentials;
     - `ask` runs a NAMED `AcpHarnessAgent<String, O>` with `PRINCIPAL` = the caller, the instructions from `agents/<name>.md`, and typed output. It says whether the session is **continuing**: the run's pool already has a session named `<agent>.…`.
   - `CoderAgent` (`ImplementRequest` → `ChangeSummary`) works on branch `sdlc/<runId>`. A new session gets the plan (with the feedback, if any); a continuing one gets only the feedback. The host commits as the user with the agent's `commitMessage`, plus `Co-authored-by: sdlc-coder` and `Sdlc-Run: <runId>`.
-  - `ReviewerAgent` (`ReviewRequest` → `ReviewReport`) delegates to `security-reviewer` or `style-reviewer`, each its own session. **Change:** the host checks out the SHA and puts the JGit diff against the base (up to 120k chars) in the prompt, since a reviewer in plan mode with every permission denied can't run `git diff`.
+  - `ReviewerAgent` (`ReviewRequest` → `ReviewReport`) delegates to `security-reviewer` or `style-reviewer`, each its own session. **Change:** the host checks out the SHA and puts the JGit diff in the prompt, since a reviewer in plan mode with every permission denied can't run `git diff`. This costs no more tokens than the agent reading the same diff as a tool result, and it saves a model round trip. How much is sent:
+    - a new session gets the plan and the whole change against the base;
+    - a continuing session gets only the commits since the one it last reviewed, plus each file the whole change touches with its +/- counts. `HostRun` records the last reviewed commit per reviewer. Re-sending the full diff every round would leave near-copies of it in the session's history, re-read on every turn;
+    - a continuing session whose branch no longer descends from that commit (rewritten) gets the whole change again;
+    - a patch over 120k chars is left out, and the files are listed for the reviewer to open.
+  - Why plan mode with deny, rather than codex's `agent` sandbox plus our own limits:
+    - a reviewer must not change the commit it reviews, and the two reviewers share one clone;
+    - it reads untrusted content (an injection surface);
+    - on this host a shell could read other users' clones and the model key in its environment, and egress is open;
+    - codex's `read-only` mode still writes inside the workspace;
+    - whether codex's Linux sandbox works in a CF container is unverified.
+    
+    Revisit giving reviewers a shell once runs are isolated (CF task per run).
 - `a2a`: `HostA2aConfiguration` sets up:
   - `ProgressForwardingExecutor(ConvertingAgent(role agent))` with `EventCodec.of(ModelFrameCodec, AcpHarnessEventCodec)`;
   - `HostFailures`: an ACP capacity error becomes `capacity`, a busy session `session_busy`;
@@ -336,7 +348,7 @@ Original scope:
   - `Teardown` deletes that app through the CF v3 API with the user's `cloud-foundry` delegation. With no `sdlc.deploy.cf-api-url` (`CF_API_URL`), it only logs.
 - `sdlc-contract` (a new module; records only, jspecify): `Repo`, `Plan`, `ImplementRequest`, `ReviewFeedback`, `ChangeSummary`, `ReviewKind`, `ReviewRequest`, `Severity` (`blocking()` = HIGH or worse), `Finding`, `ReviewReport`, `DeployRequest` and `DeployResult`. `ReviewVerdict`, `ApprovalPacket` and `ApprovalDecision` are orchestrator-side and come in 3f.
 - Config: `application.yaml` disables client terminals and sets `environment.inherit: false`.
-- Tests (58 in the host, 5 in the contract):
+- Tests (66 in the host, 5 in the contract):
   - **`CoderSessionWireTests`** uses `A2ARemoteAgent` with `BearerForwarding`, a RANDOM_PORT host, a `ScriptedAcpAgent` (`@TestBean AgentConnector`), a test `JwtDecoder` and a bare git origin. It shows:
     - two turns with one `contextId` use one agent process and one ACP session, and the second prompt holds only the feedback;
     - the session's principal is the user;
@@ -347,19 +359,24 @@ Original scope:
     - `DELETE` works for the owner only;
     - a disallowed repository is refused before any agent starts;
     - the card is as described.
+  - **`ReviewerSessionWireTests`**:
+    - a second review in the same session gets only the new commit's patch and the file list;
+    - the security and style reviews of a commit run at once, as two sessions;
+    - findings carry the request's kind.
   - Unit tests:
     - codec round trip through JSON;
     - `ToolchainRequirements`, with sample repos for Maven, Gradle (Kotlin and Groovy), version files and Node;
     - `NodeVersions`;
     - `Toolchains` with a fake source and archives built in the test: installs once (also under concurrency), macOS home, a SHA mismatch leaves nothing behind;
-    - `RunWorkspace` (push, continue a pushed branch, checkout and diff, no hooks), `WorkspaceVolume`, `GitRemotes`;
+    - `RunWorkspace` (push, continue a pushed branch, checkout, diff against the base and since a commit, no hooks), `WorkspaceVolume`, `GitRemotes`;
+    - reviewer prompts (new, continuing, rewritten branch, unchanged commit, too long);
     - `AuthorizedParty`;
     - `ArtifactBuilder` with fake wrappers;
     - `BitsTokens`, `DevApps`;
     - `RolePools` (reviewer settings);
     - deployer context: one-time `/bits` without a bearer.
 - Not covered by tests yet (3g's end-to-end run):
-  - the reviewer and deployer turns on the wire;
+  - the deployer turn on the wire;
   - `HttpCredentialBroker` against the broker;
   - `PublicToolchainSource` against Adoptium and nodejs.org;
   - `Teardown` against CF.
@@ -579,7 +596,7 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - server: `A2aJsonRpcController` (JSON-RPC + SSE, authenticated `User`), `A2aServerConfiguration`, `ProgressForwardingExecutor`, `A2aCallers`, the `EventCodec` SPI;
      - client: `BearerForwarding` and `DataPartOutput`, used with `A2ARemoteAgent`;
      - tests on a `RANDOM_PORT` server with a scripted `Agent`: typed round trip, streamed progress events, input-required and resume, cancel, the bearer reaching the server's `User`, a failure reason, and the open questions listed under D.
-   - ✅ 3d. `sdlc-host` (2026-12-03; as built under D, `sdlc-host`). `./mvnw verify` green: 58 host tests, 5 contract tests, plus the bridge's and the orchestrator's. Scope was:
+   - ✅ 3d. `sdlc-host` (2026-12-03; as built under D, `sdlc-host`). `./mvnw verify` green: 66 host tests (after the reviewer follow-up), 5 contract tests, plus the bridge's and the orchestrator's. Scope was:
      - identity (resource server, broker client, `RunDelegations`);
      - `WorkspaceVolume` and `RunWorkspace`;
      - `toolchain`: `ToolchainRequirements`, `Toolchains` and `RunEnvironment`. Tests use a fake download source and a sample repo per build tool;

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.tanzu.sdlc.contract.Repo;
 import org.tanzu.sdlc.host.TestHosts;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.Commit;
+import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -84,9 +85,40 @@ class RunWorkspaceTests {
 		reviewer.checkout(this.repo, head, GitAuth.anonymous());
 		assertThat(reviewer.repository().resolve("Stray.java")).doesNotExist();
 
-		String diff = reviewer.diff("main", 10_000);
-		assertThat(diff).contains("App.java", "+class App { int port = 8080; }", "-class App {}");
-		assertThat(reviewer.diff("main", 20)).hasSizeGreaterThan(20).contains("The diff goes on");
+		RunWorkspace.Diff diff = reviewer.diffAgainstBase("main", 10_000);
+		assertThat(diff.files()).containsExactly(new FileChange("App.java", "modify", 1, 1));
+		assertThat(diff.patch()).contains("App.java", "+class App { int port = 8080; }", "-class App {}");
+
+		// Too long to send: the files are listed only
+		RunWorkspace.Diff tooLong = reviewer.diffAgainstBase("main", 20);
+		assertThat(tooLong.patch()).isNull();
+		assertThat(tooLong.files()).isEqualTo(diff.files());
+	}
+
+	@Test
+	void diffsACommitAgainstAnEarlierOneOfTheBranch() throws IOException {
+		RunWorkspace coder = new RunWorkspace(this.tmp.resolve("coder"), FILES);
+		coder.openBranch(this.repo, "sdlc/run-1", GitAuth.anonymous());
+		Files.writeString(coder.repository().resolve("Payment.java"), "class Payment {}\n");
+		String first = coder.commitAndPush(this.repo, "sdlc/run-1", "Pay\n", ALICE, GitAuth.anonymous()).headSha();
+		Files.writeString(coder.repository().resolve("Payment.java"), "class Payment {}\nclass Refund {}\n");
+		Files.writeString(coder.repository().resolve("Audit.java"), "class Audit {}\n");
+		String second = coder.commitAndPush(this.repo, "sdlc/run-1", "Fix\n", ALICE, GitAuth.anonymous())
+			.headSha();
+
+		RunWorkspace reviewer = new RunWorkspace(this.tmp.resolve("reviewer"), FILES);
+		reviewer.checkout(this.repo, second, GitAuth.anonymous());
+		RunWorkspace.Diff since = reviewer.diffSince(first, 10_000).orElseThrow();
+		assertThat(since.from()).isEqualTo(first);
+		assertThat(since.files()).containsExactlyInAnyOrder(new FileChange("Audit.java", "add", 1, 0),
+				new FileChange("Payment.java", "modify", 1, 0));
+		assertThat(since.patch()).contains("+class Refund {}").doesNotContain("+class Payment {}");
+
+		assertThat(reviewer.diffSince(second, 10_000)).hasValueSatisfying(d -> assertThat(d.isEmpty()).isTrue());
+		// Unknown here, or not an ancestor of the commit checked out: no diff to send
+		assertThat(reviewer.diffSince("0123456789abcdef0123456789abcdef01234567", 10_000)).isEmpty();
+		reviewer.checkout(this.repo, first, GitAuth.anonymous());
+		assertThat(reviewer.diffSince(second, 10_000)).isEmpty();
 	}
 
 	@Test
