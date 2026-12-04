@@ -20,6 +20,8 @@
         <module>a2a-agent-bridge</module>
         <!-- The typed records the orchestrator and the hosts exchange: plain records, no Spring -->
         <module>sdlc-contract</module>
+        <!-- The Agent Credential Broker client the orchestrator and the hosts share: no Spring -->
+        <module>sdlc-broker-client</module>
         <!-- The agent host: one codebase, three CF apps (sdlc-coder, sdlc-reviewer, sdlc-deployer) -->
         <module>sdlc-host</module>
         <!-- Graph, UI, persistence: the CF app sdlc-agent -->
@@ -69,6 +71,11 @@
             <dependency>
                 <groupId>org.tanzu</groupId>
                 <artifactId>sdlc-contract</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.tanzu</groupId>
+                <artifactId>sdlc-broker-client</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

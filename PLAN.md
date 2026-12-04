@@ -234,6 +234,7 @@ Original scope:
 | `sdlc-host` | The agent host. One codebase; the role comes from `SDLC_HOST_ROLE=coder\|reviewer\|deployer`. | `sdlc-coder`, `sdlc-reviewer`, `sdlc-deployer` |
 | `sdlc-orchestrator` | Graph, UI, persistence. The CF app keeps the name `sdlc-agent`. | `sdlc-agent` |
 | `sdlc-contract` | The typed records the orchestrator and hosts exchange (`Plan`, `ChangeSummary`, `Finding`, ...). Plain records, no Spring. Added in 3d with the first record. | n/a (library) |
+| `sdlc-broker-client` | The Agent Credential Broker client both sides use (`org.tanzu.sdlc.broker`): token exchange over mTLS, credential requests, grant status. No Spring. Moved out of the host in 3e. | n/a (library) |
 
 - ✅ 3b split 3a's single-module skeleton into these (`sdlc-agent-parent` is the root aggregator):
   - `AgentRuntimes` and the `AcpProperties` template → `sdlc-host` (`org.tanzu.sdlc.host.agents`), with the acp-spring auto-configuration exclusions and `environment.inherit: false`;
@@ -299,7 +300,7 @@ Original scope:
 - `identity`:
   - `HostSecurity`: a stateless resource server. Permitted without a bearer: the card path, `/bits/*`, `/actuator/health/**`, and `ASYNC`/`ERROR` dispatches. The decoder is lazy (`SupplierJwtDecoder` over `withIssuerLocation`) and validates the issuer and `AuthorizedParty` (`azp` = `sdlc.identity.orchestrator-client-id`).
   - `RunUser` (sub, display name, email, the bearer) is taken from the A2A caller.
-  - The broker client was ported from spring-ai-acp-chat as `CredentialBroker`/`HttpCredentialBroker`/`InstanceIdentitySSLContextFactory`, and is active when `broker.base-url` is set.
+  - The broker client was ported from spring-ai-acp-chat as `CredentialBroker`/`HttpCredentialBroker`/`InstanceIdentitySSLContextFactory`, and is active when `broker.base-url` is set. In 3e it moved to the `sdlc-broker-client` module (`org.tanzu.sdlc.broker`), which the orchestrator shares; `HttpCredentialBroker.connect(baseUrl, allowInternalHostnameMismatch)` holds the mTLS setup both apps used to repeat.
   - `RunDelegations` caches one delegation per (run, user) and refreshes it 2 min before it expires. `user_delegation_required` becomes a `TaskFailedException` that carries the grant URL. Without a broker there is no credential: git is anonymous and MCP calls go out without credentials (local runs, tests). `BrokerMcpCredentials` is the per-run `McpCredentialsProvider`.
 - `workspace`:
   - `WorkspaceVolume`: root comes from `VCAP_SERVICES` `block-storage[].volume_mounts[].container_dir`, then `sdlc.workspace.root`, then `./runs`. It holds `runs/<runId>` (the id is validated, so it can't name another directory) and `cache/`.
@@ -415,6 +416,38 @@ Original scope:
   - `Teardown` deletes `dev-<repo>-<runId>` via the CF API with the user's token.
 
 **`sdlc-orchestrator`** packages, under `org.tanzu.sdlc`:
+
+**Status (2026-12-04): `identity` and `github` built in 3e.** As built:
+- `identity`:
+  - `IdentityConfiguration`: one `SecurityFilterChain`. Permitted without a session: health, info, `/auth/status`, `/favicon.ico`, and `ASYNC`/`ERROR` dispatches (for the SSE streams of 3g). `/api/**` answers 401; any other path redirects to `/oauth2/authorization/sso`, whatever the browser accepts. `oauth2Login` with that login page, RP-initiated logout (`OidcClientInitiatedLogoutSuccessHandler`, back to `/`), and `csrf.spa()`: the UI's POSTs carry the `XSRF-TOKEN` cookie as `X-XSRF-TOKEN`, which Angular's `HttpClient` does by itself.
+  - `OidcRegistration`: the one registration, `sso`, discovered from `sdlc.identity.issuer-uri` on first use instead of at startup (the app starts and serves health with Keycloak down, like the hosts' lazy decoder; a failed discovery is retried). `client-id`/`client-secret` from `OIDC_CLIENT_ID`/`_SECRET`, scopes `sdlc.identity.scopes` (default `openid, profile, email`). **The principal name is `sub`**, the id the hosts and the broker know the user by, and the key of the user's tokens and runs.
+  - `UserTokens`: `AuthorizedClientServiceOAuth2AuthorizedClientManager` with the refresh-token provider over the `InMemoryOAuth2AuthorizedClientService` that sign-in fills (`AuthenticatedPrincipalOAuth2AuthorizedClientRepository`). `accessToken(userId)` works off any request (a run's own threads) and refreshes within the 60 s skew; `bearer(userId)` is the supplier for `BearerForwarding.of(...)`, asked on every A2A call. No tokens, or a refused refresh (which forgets them), is `SignInRequiredException` (`sign_in_required`).
+  - `SignedInUser` (id = `sub`, username, display name, email) from the `Authentication`.
+  - Broker: `BrokerProperties` (`broker.base-url`, `public-url`, `tls.allow-internal-hostname-mismatch`), the `CredentialBroker` bean when `base-url` has text. `Delegations` caches one delegation per (user, systems), replaced 2 min before expiry; each names `app:sdlc-agent`.
+  - `UserCredentials.credential(userId, system)`: the orchestrator's own delegation covers only `sdlc.identity.broker-systems` (`github`); empty without a broker (anonymous GitHub). Not granted → `GrantRequiredException` (`user_delegation_required`, the systems, the broker's grant page); broker failure → `BrokerUnavailableException` (`broker_unavailable`).
+  - `GrantCheck` (pre-flight): refreshes the user's token, then asks the broker's `GET /api/credentials/status` (with a delegation for `sdlc.identity.required-systems`: `github`, `cloud-foundry`) which systems are granted. `status(userId)` → `Grants(brokerConfigured, systems, grantUrl, ready)`; `require(userId)` throws `GrantRequiredException` naming every missing system. 3g's `RunController` calls `require` before a run starts.
+  - REST: `GET /auth/status` (`authenticated`, `user`, `loginUrl`, `logoutUrl`), `GET /api/grants`. `IdentityErrors` maps the three exceptions to `ProblemDetail`s with a `code` (401 + `loginUrl`, 403 + `systems`/`grantUrl`, 503).
+- `github`:
+  - `GitHubClient` (`RestClient`, `sdlc.github.api-url`, API version header), each call with the user's broker credential as the bearer, asked per call: `repository` (default branch, clone URL, visibility, `canPush`; `.repo()` gives the contract's `Repo`), `issues` (open, most recently updated, pull requests left out, `sdlc.github.max-issues` 50), `issue`, `compare(base, head)` (files with patches; GitHub caps at 300 files and omits large or binary patches), `openPullRequest(PullRequestDraft)`.
+  - Opening is idempotent: a 422 is answered with the pull request already open for the same head and base (`created = false`), so a replayed step opens no second one. Any other 422 keeps GitHub's reason (`No commits between ...`).
+  - `GitHubNames` checks repository names and refs before they go into a URL (no `..`, `?`, `&`, leading `-`, ...). Branches with `/` (`sdlc/<runId>`) go into the compare path unencoded, as GitHub expects.
+  - `IssueRef`: an issue from its page URL, and its closing keyword (`Closes #12`, or `Closes owner/name#12` across repositories) for 3f's PR body.
+  - REST for the new-run page: `GET /api/github/repos/{owner}/{name}` and `/issues`. `GitHubErrors`: 404 → 404, 401/403 → 403, else 502, `code` = `github_<status>`.
+- Tests (43 in the orchestrator, 8 in the broker client):
+  - `IdentityWebTests` (MockMvc, the whole chain; `@TestBean` registration with fixed endpoints, so no issuer): redirect to sign-in, the authorization request (client, scopes), 401 on the API, `/auth/status` with and without a user (id = `sub`), `/api/grants`, the grant and sign-in problems, logout needs CSRF, health is open.
+  - `UserTokensTests`: valid token as is, expired and about-to-expire tokens refreshed once and kept, the bearer asks per call, no tokens, a refused refresh forgets the tokens.
+  - `GrantCheckTests` (a recording fake broker): ready, missing systems with the grant page, unreported = not granted, no broker, no session, broker down, the orchestrator's own `github` credential through a `github`-only delegation, refusal of other systems, delegation renewal.
+  - `GitHubClientTests` (`MockRestServiceServer`): issues as the user without pull requests, anonymous without a broker, repository push permission, compare with a slashed branch, PR opened, re-opened (existing), refused with GitHub's reason, 404, a missing grant stops the call, names that would leave their path, issue references. `GitHubWebTests`: the endpoints and their problems.
+  - `HttpCredentialBrokerTests` (loopback server): the exchange form, both credential answers, grant status, refusals and an unreachable broker as `BrokerException`, URL rules, grant page resolution, no token in `toString`.
+- Found along the way:
+  - The broker's `GET /api/credentials/status` needs only a delegation, not mTLS, and reports `connected` from the grant alone (a stored token that can no longer be refreshed still shows as connected). Its `user_delegation_required` answer carries a relative `/grants`; both apps resolve it against `broker.public-url`.
+  - The pre-flight's delegation covers `cloud-foundry` too, so the orchestrator holds one it never asks a credential with. The broker has no grant-status call by user token; a per-agent system policy (H) would let this become a status-only delegation.
+  - Keycloak's refresh token is bound to the SSO session (idle 30 min by default). A run stage that outlasts it without a call (a long coder turn) makes the next call fail with `sign_in_required`. If that shows up, add `offline_access` to `sdlc.identity.scopes` (the realm must allow it).
+  - Tokens are in memory (`InMemoryOAuth2AuthorizedClientService`): after an orchestrator restart, a run goes on only once its user has signed in again. 3f decides whether checkpointed runs wait for that, or the tokens move to Postgres (`JdbcOAuth2AuthorizedClientService`, refresh tokens at rest).
+  - `OIDC_CLIENT_ID` must equal the hosts' `SDLC_ORCHESTRATOR_CLIENT_ID` (both default to `sdlc-agent`).
+  - The Tanzu AI Models → `spring.ai.openai.*` mapping (a TODO marked 3e in `application.yaml`) moved to 3f, with triage, its only user.
+
+Planned:
 - `identity`:
   - `SecurityConfig` (`oauth2Login`);
   - `UserTokens` (`OAuth2AuthorizedClientManager`, refresh);
@@ -606,9 +639,9 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - the `sdlc-contract` module with the first records;
      - deployer `ArtifactBuilder`, `BitsController` and `Teardown`, and `DELETE /runs/{runId}` on every host;
      - **first:** a `ScriptedAcpAgent` wire test, through the bridge, showing the coder's NAMED session is reused across turns with the same `contextId`.
-   - 3e. Orchestrator identity and GitHub:
+   - ✅ 3e. Orchestrator identity and GitHub (2026-12-04; as built under D, `sdlc-orchestrator`). `./mvnw verify` green: 43 orchestrator tests, 8 in the new `sdlc-broker-client` module, plus the bridge's 21, the host's 66 and the contract's 5. Scope was:
      - `oauth2Login`, `UserTokens` and token forwarding;
-     - the broker client and grant pre-flight;
+     - the broker client and grant pre-flight (the client moved from the host into `sdlc-broker-client`);
      - the GitHub client (issues, compare, PR).
    - 3f. Orchestrator pipeline: the remaining `sdlc-contract` records, `PipelineGraph` with per-run `A2ARemoteAgent` nodes, `PipelineRunner`, `JdbcCheckpointStore`, instance pinning.
    - 3g. Orchestrator `run`: `RunEventMapper` and the alerts, `RunRepository`, the SSE stream, `RunController`.

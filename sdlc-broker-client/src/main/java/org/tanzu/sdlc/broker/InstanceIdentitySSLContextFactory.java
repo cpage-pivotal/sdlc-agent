@@ -1,5 +1,6 @@
-package org.tanzu.sdlc.host.identity;
+package org.tanzu.sdlc.broker;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,7 +46,7 @@ final class InstanceIdentitySSLContextFactory {
 	 * Create an SSLContext from CF instance identity certs if the environment
 	 * variables are present; returns {@code null} otherwise.
 	 */
-	public static SSLContext createIfAvailable() {
+	public static @Nullable SSLContext createIfAvailable() {
 		return createIfAvailable(false);
 	}
 
@@ -55,7 +56,7 @@ final class InstanceIdentitySSLContextFactory {
 	 * @param skipHostnameVerify if true, skip hostname verification for C2C connections
 	 *                           where Instance Identity certs lack internal route SANs
 	 */
-	public static SSLContext createIfAvailable(boolean skipHostnameVerify) {
+	public static @Nullable SSLContext createIfAvailable(boolean skipHostnameVerify) {
 		String certPath = System.getenv("CF_INSTANCE_CERT");
 		String keyPath = System.getenv("CF_INSTANCE_KEY");
 		if (certPath == null || keyPath == null) {

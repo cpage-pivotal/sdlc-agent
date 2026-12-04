@@ -7,7 +7,7 @@ import org.springaicommunity.acp.harness.agent.AcpHarnessAgent;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientPool;
 import org.springaicommunity.acp.harness.session.SessionPrincipal;
 import org.tanzu.agent.a2a.server.A2aCallers;
-import org.tanzu.sdlc.host.identity.CredentialBroker;
+import org.tanzu.sdlc.broker.CredentialBroker;
 import org.tanzu.sdlc.host.identity.RunDelegations;
 import org.tanzu.sdlc.host.identity.RunUser;
 import org.tanzu.sdlc.host.run.HostRun;

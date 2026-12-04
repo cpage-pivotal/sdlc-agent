@@ -1,11 +1,11 @@
 package org.tanzu.sdlc.host.identity;
 
-import java.net.URI;
-
-import javax.net.ssl.SSLContext;
+import java.util.Objects;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.tanzu.sdlc.broker.CredentialBroker;
+import org.tanzu.sdlc.broker.HttpCredentialBroker;
 import org.tanzu.sdlc.host.agents.HostProperties;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -31,21 +31,8 @@ class BrokerConfiguration {
 	@Bean
 	@Conditional(BrokerConfigured.class)
 	CredentialBroker credentialBroker(BrokerProperties properties) {
-		String baseUrl = properties.baseUrl();
-		boolean allowMismatch = properties.tls().allowInternalHostnameMismatch();
-		String host = URI.create(baseUrl).getHost();
-		if (allowMismatch && (host == null || !(host.equals("apps.internal") || host.endsWith(".apps.internal")))) {
-			throw new IllegalArgumentException(
-					"broker.tls.allow-internal-hostname-mismatch is restricted to .apps.internal");
-		}
-		SSLContext sslContext = InstanceIdentitySSLContextFactory.createIfAvailable(allowMismatch);
-		if (sslContext == null) {
-			logger.warn("No CF instance identity: the broker cannot create delegations over mTLS from here");
-			return new HttpCredentialBroker(baseUrl, null, false);
-		}
-		logger.info("Broker at " + host + " over mTLS" + (allowMismatch ? " (internal hostname exception)" : ""));
-		return new HttpCredentialBroker(baseUrl,
-				() -> InstanceIdentitySSLContextFactory.createIfAvailable(allowMismatch), allowMismatch);
+		return HttpCredentialBroker.connect(Objects.requireNonNull(properties.baseUrl()),
+				properties.tls().allowInternalHostnameMismatch());
 	}
 
 	@Bean

@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
 import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
+import org.tanzu.sdlc.broker.CredentialBroker;
 import org.tanzu.agent.a2a.failure.FailureReason;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
 

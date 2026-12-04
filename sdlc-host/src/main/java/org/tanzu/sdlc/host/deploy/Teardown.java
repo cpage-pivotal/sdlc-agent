@@ -8,7 +8,7 @@ import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import org.tanzu.sdlc.host.identity.CredentialBroker;
+import org.tanzu.sdlc.broker.CredentialBroker;
 import org.tanzu.sdlc.host.identity.RunDelegations;
 import org.tanzu.sdlc.host.identity.RunUser;
 import org.tanzu.sdlc.host.run.HostRun;

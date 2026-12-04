@@ -17,6 +17,7 @@ import org.springaicommunity.acp.harness.config.McpServerSpec;
 import org.springaicommunity.acp.harness.mcp.McpCredentials;
 import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
 import org.springaicommunity.acp.harness.session.SessionPrincipal;
+import org.tanzu.sdlc.broker.CredentialBroker;
 
 /**
  * Gives one run's agent sessions the broker's credentials for its user, through

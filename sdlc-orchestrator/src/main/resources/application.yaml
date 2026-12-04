@@ -11,7 +11,7 @@ spring:
     # Triage's chat model, OpenAI-compatible. The orchestrator runs no ACP agent, so acp-spring (and
     # its TanzuAiEnvironmentPostProcessor, which reads the Tanzu AI Models binding on the hosts) is not
     # on its classpath.
-    # TODO(3e): map the bound Tanzu AI Models service to spring.ai.openai.* (api_key, and the base URL
+    # TODO(3f, with triage): map the bound Tanzu AI Models service to spring.ai.openai.* (api_key, and the base URL
     # one segment below api_base that the binding's config_url names), as the hosts' post-processor does.
     openai:
       api-key: ${OPENAI_API_KEY:unset}
@@ -21,6 +21,26 @@ spring:
     async:
       # Run event streams (SSE) stay open for the whole run.
       request-timeout: -1
+
+sdlc:
+  identity:
+    # Keycloak: the issuer the broker and the hosts trust. The hosts accept only tokens whose azp is
+    # this client (their SDLC_ORCHESTRATOR_CLIENT_ID).
+    issuer-uri: ${OIDC_ISSUER_URI:}
+    client-id: ${OIDC_CLIENT_ID:sdlc-agent}
+    client-secret: ${OIDC_CLIENT_SECRET:}
+    # What a user must have granted the broker before a run starts: every system a host's role uses
+    required-systems: github, cloud-foundry
+    # The orchestrator's own delegation: issues, the diff, the pull request
+    broker-systems: github
+  github:
+    api-url: https://api.github.com
+
+broker:
+  base-url: ${BROKER_BASE_URL:}
+  public-url: ${BROKER_PUBLIC_URL:}
+  tls:
+    allow-internal-hostname-mismatch: ${BROKER_TLS_ALLOW_INTERNAL_HOSTNAME_MISMATCH:false}
 
 management:
   endpoints:

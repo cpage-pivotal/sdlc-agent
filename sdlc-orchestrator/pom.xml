@@ -68,6 +68,22 @@
             <artifactId>spring-ai-agent-checkpoint</artifactId>
         </dependency>
 
+        <!-- Calls GitHub as the user -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-restclient</artifactId>
+        </dependency>
+
+        <!-- The values exchanged with the hosts, and the broker client the hosts use too -->
+        <dependency>
+            <groupId>org.tanzu</groupId>
+            <artifactId>sdlc-contract</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tanzu</groupId>
+            <artifactId>sdlc-broker-client</artifactId>
+        </dependency>
+
         <!-- The remote graph nodes: one A2ARemoteAgent per host, with the bridge's bearer forwarding -->
         <dependency>
             <groupId>org.tanzu</groupId>
@@ -96,6 +112,7 @@
             <artifactId>spring-boot-starter-security-test</artifactId>
             <scope>test</scope>
         </dependency>
+
         <!-- Stands in for Postgres in tests while Docker isn't available locally (PLAN.md 3a) -->
         <dependency>
             <groupId>com.h2database</groupId>
