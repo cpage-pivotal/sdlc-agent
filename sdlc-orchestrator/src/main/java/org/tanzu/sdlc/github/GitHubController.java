@@ -14,11 +14,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * What the UI's new-run page reads from GitHub, as the signed-in user: the repository,
- * and the open issues a run can start from.
+ * What the UI reads from GitHub, as the signed-in user: for the new-run page the
+ * repository and the open issues a run can start from, and the user themselves (the
+ * approver's avatar).
  */
 @RestController
-@RequestMapping("/api/github/repos/{owner}/{name}")
+@RequestMapping("/api/github")
 class GitHubController {
 
 	private final GitHubClient github;
@@ -27,7 +28,12 @@ class GitHubController {
 		this.github = github;
 	}
 
-	@GetMapping
+	@GetMapping("/user")
+	GitHubUser user(Authentication authentication) {
+		return this.github.user(SignedInUser.of(authentication).id());
+	}
+
+	@GetMapping("/repos/{owner}/{name}")
 	Repository repository(@PathVariable String owner, @PathVariable String name, Authentication authentication) {
 		return this.github.repository(SignedInUser.of(authentication).id(), owner + "/" + name);
 	}
@@ -42,7 +48,7 @@ class GitHubController {
 		return problem;
 	}
 
-	@GetMapping("/issues")
+	@GetMapping("/repos/{owner}/{name}/issues")
 	List<Issue> issues(@PathVariable String owner, @PathVariable String name, Authentication authentication) {
 		return this.github.issues(SignedInUser.of(authentication).id(), owner + "/" + name);
 	}

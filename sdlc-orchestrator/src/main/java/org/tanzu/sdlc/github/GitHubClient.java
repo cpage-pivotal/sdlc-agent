@@ -68,6 +68,16 @@ public class GitHubClient {
 	}
 
 	/**
+	 * The user themselves, as GitHub knows them by their credential.
+	 * @throws GitHubException 401 without a credential (no broker)
+	 */
+	public GitHubUser user(String userId) {
+		JsonNode user = get(userId, "/user");
+		return new GitHubUser(user.path("login").asString(), text(user, "name"), user.path("avatar_url").asString(),
+				user.path("html_url").asString());
+	}
+
+	/**
 	 * The repository's open issues, most recently updated first; pull requests, which the
 	 * same endpoint lists, are left out.
 	 */

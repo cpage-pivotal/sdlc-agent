@@ -15,7 +15,7 @@
     </description>
 
     <properties>
-        <node.version>v22.12.0</node.version>
+        <node.version>v26.14.0</node.version>
     </properties>
 
     <dependencies>
@@ -182,6 +182,16 @@
                                 </goals>
                                 <configuration>
                                     <arguments>run build</arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>npm test</id>
+                                <phase>test</phase>
+                                <goals>
+                                    <goal>npm</goal>
+                                </goals>
+                                <configuration>
+                                    <arguments>test</arguments>
                                 </configuration>
                             </execution>
                         </executions>

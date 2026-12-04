@@ -1,0 +1,208 @@
+@if (problem(); as error) {
+  <div class="sf-banner" role="status">
+    @if (error.status === 409) {
+      This run is not waiting for a decision.
+    } @else if (error.status === 404) {
+      No such run, or it is not yours.
+    } @else {
+      {{ error.detail }}
+    }
+    <a [routerLink]="['/runs', id()]">Back to the stage</a>
+  </div>
+} @else if (view(); as approval) {
+  <div class="top">
+    <div>
+      <div class="sf-eyebrow">{{ eyebrow() }}</div>
+      <h1 class="sf-title">{{ title() }}</h1>
+    </div>
+    <a mat-stroked-button [routerLink]="['/runs', id()]">Back to the stage</a>
+  </div>
+
+  @if (!wide()) {
+    <section class="story" aria-label="How it got to you">
+      <div class="host">
+        <app-actor-face actor="pipeline" [size]="72" ring="#F2B33D" />
+        <div class="bubble">“{{ hostLine() }}”</div>
+      </div>
+      <ol class="chain" aria-label="Hand-offs">
+        @for (link of chain(); track link.name) {
+          <li>
+            <div class="link">
+              <div class="faces">
+                @for (actor of link.actors; track actor) {
+                  <app-actor-face [actor]="actor" [size]="60" ring="#7FD6AE" [decorative]="true" />
+                }
+              </div>
+              <div class="name">{{ link.name }}</div>
+              <div class="did">{{ link.did }}</div>
+            </div>
+            <div class="handoff">
+              <span class="pill" [class]="link.tone">{{ link.handoff }}</span>
+              <svg width="96" height="10" viewBox="0 0 96 10" aria-hidden="true">
+                <path d="M2 5H88M82 1L90 5L82 9" />
+              </svg>
+            </div>
+          </li>
+        }
+        <li>
+          <div class="link">
+            <div class="faces"><app-actor-face actor="approver" [size]="60" ring="#F2B33D" /></div>
+            <div class="name">You</div>
+            <div class="did">approve, change or reject</div>
+          </div>
+        </li>
+      </ol>
+      @if (loops(); as text) {
+        <div class="loops">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>
+          {{ text }}
+        </div>
+      }
+    </section>
+  }
+
+  <div class="columns" [class.wide]="wide()">
+    <div class="main">
+      <section class="sf-card changed" aria-label="What changed">
+        <div class="changed-head">
+          <h2 class="sf-section-title">
+            What changed
+            @if (diff()) {
+              <span class="count">{{ totals() }}</span>
+            }
+          </h2>
+          @if (diff(); as d) {
+            <a class="github" [href]="d.htmlUrl" target="_blank" rel="noopener">On GitHub</a>
+          }
+          <button type="button" class="expand" [attr.aria-pressed]="wide()" (click)="toggleWide()">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="wide() ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'" />
+            </svg>
+            {{ wide() ? 'Collapse' : 'Expand' }}
+          </button>
+        </div>
+        @if (diff(); as d) {
+          <app-diff-viewer [comparison]="d" [wide]="wide()" />
+          @if (!wide() && d.files.length) {
+            <div class="sf-muted">
+              Showing the first lines of {{ firstFile() }}. Expand to read all {{ d.files.length }}
+              {{ d.files.length === 1 ? 'file' : 'files' }} across the whole window (Esc closes).
+            </div>
+          }
+        } @else if (diffProblem(); as error) {
+          <div class="sf-banner error">The diff could not be read: {{ error.detail }}</div>
+        } @else {
+          <p class="sf-muted">Reading the diff from GitHub…</p>
+        }
+      </section>
+
+      @if (!wide()) {
+        <section class="sf-card findings" aria-label="Findings">
+          <h2 class="sf-section-title">
+            Findings <span class="count">{{ openBlocking() }} blocking open</span>
+          </h2>
+          @if (approval.unresolved) {
+            <div class="sf-banner" role="note">
+              The reviewers sent the change back as often as the pipeline allows; these findings are still open.
+            </div>
+          }
+          @for (row of findings(); track $index) {
+            <div class="finding" [class]="row.status">
+              <app-actor-face [actor]="row.actor" [size]="40" />
+              <div>
+                <div class="what">
+                  @if (row.finding.rule) {
+                    {{ row.finding.rule }} ·
+                  }
+                  {{ row.finding.title }}
+                  <span class="state">
+                    @switch (row.status) {
+                      @case ('fixed') {
+                        · fixed in round {{ row.fixedIn }}
+                      }
+                      @case ('open-blocking') {
+                        · open, blocking
+                      }
+                      @default {
+                        · open, not blocking
+                      }
+                    }
+                  </span>
+                </div>
+                <div class="detail">
+                  {{ row.finding.severity }}
+                  @if (row.finding.file) {
+                    · {{ row.finding.file }}@if (row.finding.line) {:{{ row.finding.line }}}
+                  }
+                  @if (row.finding.detail) {
+                    · {{ row.finding.detail }}
+                  }
+                </div>
+              </div>
+            </div>
+          } @empty {
+            <p class="sf-muted">No findings.</p>
+          }
+          @if (approval.standards.length) {
+            <div class="sf-muted">Reviewed with {{ approval.standards.join(' and ') }}</div>
+          }
+        </section>
+      }
+    </div>
+
+    @if (!wide()) {
+      <div class="side">
+        <section class="sf-card live" aria-label="Try it live">
+          <div class="live-head">
+            <app-actor-face actor="deployer" [size]="48" />
+            <div>
+              <div class="live-title">Try it live</div>
+              @if (deployLine()) {
+                <div class="sf-muted">“{{ deployLine() }}”</div>
+              }
+            </div>
+          </div>
+          @if (approval.packet.deploy?.deployed && approval.packet.deploy?.url) {
+            <a class="dev-link" [href]="approval.packet.deploy?.url" target="_blank" rel="noopener">Open the dev app</a>
+            <span class="sf-muted">{{ approval.packet.deploy?.appName }} · removed when the run ends, whatever you decide.</span>
+          } @else if (approval.packet.deployFailure; as failure) {
+            <p>The deployer failed ({{ failure.code }}): {{ failure.message }}</p>
+          } @else {
+            <p>Not deployed: {{ approval.packet.deploy?.reason || 'the repository is not a deployable app.' }}</p>
+          }
+        </section>
+
+        <section class="sf-card decision" aria-label="Your decision">
+          <h2 class="sf-section-title">Your decision</h2>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>A note for {{ names('coder') }}</mat-label>
+            <textarea
+              matInput
+              rows="3"
+              [ngModel]="comment()"
+              (ngModelChange)="comment.set($event)"
+              placeholder="Also log the rejected key at debug level."
+            ></textarea>
+            <mat-hint>Sent with “Request changes”, and added to the PR</mat-hint>
+          </mat-form-field>
+          <button type="button" class="approve" (click)="decide('APPROVED')" [disabled]="deciding() !== null">
+            Approve and open the PR
+          </button>
+          <div class="others">
+            <button mat-stroked-button type="button" (click)="decide('CHANGES_REQUESTED')" [disabled]="deciding() !== null">
+              Request changes
+            </button>
+            <button mat-stroked-button type="button" class="reject" (click)="decide('REJECTED')" [disabled]="deciding() !== null">
+              Reject
+            </button>
+          </div>
+          @if (decisionProblem(); as message) {
+            <p class="sf-banner error" role="alert">{{ message }}</p>
+          }
+        </section>
+      </div>
+    }
+  </div>
+} @else {
+  <p class="sf-muted">Loading what you decide on…</p>
+}

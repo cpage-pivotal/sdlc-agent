@@ -1,0 +1,72 @@
+<p class="sr-only" aria-live="polite">{{ summary() }}</p>
+<div class="viewport" [style.height.px]="height * scale()" aria-hidden="true">
+  <div class="canvas" [style.width.px]="width" [style.height.px]="height" [style.transform]="'scale(' + scale() + ')'">
+    <svg [attr.viewBox]="'0 0 ' + width + ' ' + height" [attr.width]="width" [attr.height]="height">
+      <defs>
+        <radialGradient id="sf-spot" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#F2B33D" stop-opacity="0.42" />
+          <stop offset="100%" stop-color="#F2B33D" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      @for (spot of spotlights(); track spot.node) {
+        <ellipse class="spotlight" [attr.cx]="spot.at.x" [attr.cy]="spot.at.y + 30" rx="170" ry="150" fill="url(#sf-spot)" />
+      }
+      <path class="edge done" d="M110 230H162" />
+      @for (edge of edges(); track edge.id) {
+        <path class="edge" [class]="edge.state" [class.loop]="edge.shape.loop" [attr.d]="edge.shape.path" />
+      }
+      <rect x="24" y="212" width="86" height="36" rx="8" class="ticket" />
+      <text x="67" y="236" class="ticket-label">{{ ticketLabel() }}</text>
+    </svg>
+
+    @for (edge of edges(); track edge.id) {
+      @if (edge.pill; as pill) {
+        <span
+          class="pill"
+          [class]="'tone-' + pill.tone"
+          [class.active]="edge.state === 'active'"
+          [style.left.px]="edge.shape.pill.x"
+          [style.top.px]="edge.shape.pill.y"
+          >{{ pill.label }}</span
+        >
+      }
+    }
+
+    @for (node of nodes(); track node.node) {
+      <app-agent-avatar
+        class="node"
+        [style.left.px]="node.at.x"
+        [style.top.px]="node.at.y"
+        [name]="node.name"
+        [src]="node.src"
+        [initials]="approverInitials()"
+        [state]="node.state"
+        [meter]="node.meter"
+      />
+      <div class="label" [class.above]="node.above" [style.left.px]="node.at.x" [style.top.px]="node.at.y">
+        <span class="name">{{ node.name }}</span>
+        <span class="role">{{ node.role }}@if (node.note) { · {{ node.note }}}</span>
+      </div>
+    }
+
+    @for (chip of chips(); track chip.node) {
+      <span class="chip" [class.left]="chip.at.align === 'left'" [style.left.px]="chip.at.x" [style.top.px]="chip.at.y">
+        <span class="dot"></span>{{ chip.title }}
+      </span>
+    }
+
+    @if (bubble(); as speech) {
+      <div
+        class="bubble"
+        [class.right]="speech.at.side === 'right'"
+        [class.start]="speech.at.side === 'start'"
+        [style.--caret.px]="speech.caret"
+        [style.left.px]="speech.at.x"
+        [style.top.px]="speech.at.y"
+      >
+        “{{ speech.text }}”
+      </div>
+    }
+  </div>
+</div>
+<p class="legend">Outer ring: context used. Marigold from 70%.</p>

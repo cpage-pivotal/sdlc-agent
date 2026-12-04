@@ -1,0 +1,254 @@
+:host {
+  display: block;
+  position: relative;
+}
+
+.viewport {
+  position: relative;
+  overflow: hidden;
+}
+
+.canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.spotlight {
+  animation: sf-glow 2.4s ease-in-out infinite;
+}
+
+.edge {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke: var(--sf-stage-line);
+  stroke-dasharray: 4 6;
+  transition: stroke var(--sf-motion-duration-medium4) var(--sf-motion-easing-standard);
+
+  &.done {
+    stroke: var(--sf-stage-edge);
+    stroke-dasharray: none;
+  }
+
+  &.active {
+    stroke: var(--sf-spotlight);
+    stroke-dasharray: 10 4;
+    animation: sf-dash 1s linear infinite;
+  }
+
+  &.loop {
+    stroke: var(--sf-spotlight);
+    stroke-width: 3;
+    stroke-dasharray: 8 7;
+
+    &.active {
+      animation: sf-dash 1s linear infinite;
+    }
+  }
+}
+
+.ticket {
+  fill: var(--sf-on-stage);
+}
+
+.ticket-label {
+  fill: var(--sf-ink);
+  font: 700 15px var(--sf-font-body);
+  text-anchor: middle;
+}
+
+.pill {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  background: var(--sf-stage-raised);
+  color: var(--sf-on-stage);
+  transition:
+    background var(--sf-motion-duration-medium4) var(--sf-motion-easing-standard),
+    color var(--sf-motion-duration-medium4) var(--sf-motion-easing-standard);
+  animation: sf-pop var(--sf-motion-duration-medium4) var(--sf-motion-easing-emphasized-decelerate);
+
+  &.tone-finding {
+    box-shadow: inset 0 0 0 1.5px var(--sf-spotlight);
+    color: var(--sf-spotlight-soft);
+  }
+  &.tone-clear {
+    color: var(--sf-done-soft);
+  }
+  &.tone-muted {
+    background: var(--sf-stage);
+    box-shadow: inset 0 0 0 1.5px var(--sf-stage-line);
+    color: var(--sf-on-stage-faint);
+  }
+  &.active {
+    background: var(--sf-spotlight);
+    color: var(--sf-ink);
+    box-shadow: none;
+  }
+}
+
+.node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.label {
+  position: absolute;
+  transform: translate(-50%, 58px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  white-space: nowrap;
+
+  &.above {
+    transform: translate(-50%, calc(-100% - 58px));
+  }
+
+  .name {
+    color: #fff;
+    font: 700 18px/24px var(--sf-font-display);
+  }
+
+  .role {
+    color: var(--sf-on-stage-muted);
+    font-size: 13px;
+    line-height: 18px;
+  }
+}
+
+.chip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 360px;
+  padding: 6px 14px;
+  border-radius: 17px;
+  background: var(--sf-stage-raised);
+  color: var(--sf-on-stage);
+  font: 13px/20px var(--sf-font-code);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  &.left {
+    transform: translate(0, -50%);
+  }
+
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--sf-spotlight);
+    animation: sf-glow 2.4s ease-in-out infinite;
+  }
+}
+
+.bubble {
+  position: absolute;
+  transform: translate(-50%, 0);
+  width: max-content;
+  max-width: 400px;
+  padding: 14px 20px;
+  border-radius: 20px;
+  background: #fff;
+  color: var(--sf-ink);
+  font: 700 19px/26px var(--sf-font-display);
+  text-align: center;
+  z-index: 2;
+  animation: sf-pop var(--sf-motion-duration-medium2) var(--sf-motion-easing-emphasized-decelerate);
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: -10px;
+    margin-left: -10px;
+    border: 10px solid transparent;
+    border-top: 0;
+    border-bottom-color: #fff;
+  }
+
+  &.start {
+    transform: none;
+    text-align: left;
+
+    &::before {
+      left: var(--caret);
+    }
+  }
+
+  &.right {
+    transform: translate(0, -50%);
+    text-align: left;
+
+    &::before {
+      left: -10px;
+      top: 50%;
+      margin: -10px 0 0;
+      border: 10px solid transparent;
+      border-left: 0;
+      border-right-color: #fff;
+    }
+  }
+}
+
+.legend {
+  margin: 0;
+  padding: 0 0 12px;
+  color: var(--sf-on-stage-faint);
+  font-size: 13px;
+}
+
+@keyframes sf-dash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes sf-glow {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes sf-pop {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge.active,
+  .spotlight,
+  .chip .dot,
+  .pill,
+  .bubble {
+    animation: none;
+  }
+}

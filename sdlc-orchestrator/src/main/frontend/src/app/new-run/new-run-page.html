@@ -1,0 +1,124 @@
+<h1 class="sf-title">New run</h1>
+
+@if (missing().length) {
+  <div class="sf-banner" role="status">
+    <span>
+      Before a run can start, grant the credential broker access to <strong>{{ missing().join(' and ') }}</strong>: the
+      agents act as you there.
+    </span>
+    @if (grants()?.grantUrl) {
+      <a [href]="grants()?.grantUrl" target="_blank" rel="noopener">Grant access</a>
+    }
+  </div>
+}
+
+<form class="sf-card" (ngSubmit)="start()">
+  <div class="repo">
+    <mat-form-field appearance="outline" class="name">
+      <mat-label>Repository</mat-label>
+      <input
+        matInput
+        name="repository"
+        placeholder="owner/name"
+        autocomplete="off"
+        spellcheck="false"
+        [(ngModel)]="repositoryName"
+        (blur)="repositoryName() && repositoryName() !== repository()?.fullName && lookUp()"
+        (keydown.enter)="$event.preventDefault(); lookUp()"
+      />
+      <mat-hint>On GitHub, one you can push to</mat-hint>
+    </mat-form-field>
+    <button mat-stroked-button type="button" (click)="lookUp()" [disabled]="looking()">Look it up</button>
+    @if (repository()) {
+      <mat-form-field appearance="outline" class="base">
+        <mat-label>Base branch</mat-label>
+        <input matInput name="baseBranch" spellcheck="false" [(ngModel)]="baseBranch" />
+      </mat-form-field>
+    }
+  </div>
+
+  @if (repositoryProblem(); as error) {
+    <div class="sf-banner error" role="alert">
+      {{ error.status === 404 ? 'GitHub shows you no such repository.' : error.detail }}
+    </div>
+  }
+
+  @if (repository(); as repo) {
+    <p class="sf-muted">
+      <a [href]="repo.htmlUrl" target="_blank" rel="noopener">{{ repo.fullName }}</a> · {{ repo.visibility }} · default
+      branch {{ repo.defaultBranch }}
+      @if (!repo.canPush) {
+        · <strong class="warn">you can't push to it, and a run needs to</strong>
+      }
+    </p>
+
+    <mat-button-toggle-group
+      name="source"
+      aria-label="Start from"
+      [value]="source()"
+      (change)="source.set($event.value)"
+      hideSingleSelectionIndicator
+    >
+      <mat-button-toggle value="issue">From an issue</mat-button-toggle>
+      <mat-button-toggle value="text">Describe it</mat-button-toggle>
+    </mat-button-toggle-group>
+
+    @if (source() === 'issue') {
+      @if (issues(); as list) {
+        @if (list.length) {
+          <mat-radio-group
+            class="issues"
+            name="issue"
+            aria-label="Open issues"
+            [value]="issue()"
+            (change)="issue.set($event.value)"
+          >
+            @for (item of list; track item.number) {
+              <mat-radio-button [value]="item.number" class="issue">
+                <span class="number">#{{ item.number }}</span>
+                <span class="issue-title">{{ item.title }}</span>
+                <span class="sf-muted">
+                  {{ item.author }}
+                  @for (label of item.labels; track label) {
+                    · {{ label }}
+                  }
+                </span>
+              </mat-radio-button>
+            }
+          </mat-radio-group>
+        } @else {
+          <p class="sf-muted">No open issues. Describe the change instead.</p>
+        }
+      } @else {
+        <p class="sf-muted">Reading the open issues…</p>
+      }
+    } @else {
+      <mat-form-field appearance="outline" class="text">
+        <mat-label>What should change?</mat-label>
+        <textarea
+          matInput
+          name="text"
+          rows="6"
+          [(ngModel)]="text"
+          placeholder="Rate-limit the checkout API: 20 requests a minute per user, with a 429 and Retry-After."
+        ></textarea>
+        <mat-hint>The first line is the run's title</mat-hint>
+      </mat-form-field>
+    }
+  }
+
+  @if (problem(); as error) {
+    <div class="sf-banner error" role="alert">
+      <span>{{ error.detail }} {{ advice() }}</span>
+      @if (error.grantUrl) {
+        <a [href]="error.grantUrl" target="_blank" rel="noopener">Grant access</a>
+      }
+    </div>
+  }
+
+  <div class="go">
+    <button mat-flat-button type="submit" [disabled]="!canStart()">
+      {{ starting() ? 'Starting…' : 'Start the run' }}
+    </button>
+  </div>
+</form>

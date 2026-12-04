@@ -4,6 +4,9 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
+import com.jayway.jsonpath.JsonPath;
+import jakarta.servlet.http.Cookie;
+
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,8 +17,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
@@ -87,7 +92,19 @@ class IdentityWebTests {
 			.andExpect(jsonPath("$.user.username").value("ada"))
 			.andExpect(jsonPath("$.user.displayName").value("Ada Lovelace"))
 			.andExpect(jsonPath("$.user.email").value("ada@example.com"))
-			.andExpect(jsonPath("$.logoutUrl").value("/logout"));
+			.andExpect(jsonPath("$.logoutUrl").value("/logout"))
+			.andExpect(jsonPath("$.logoutForm.parameter").value("_csrf"));
+	}
+
+	@Test
+	void theSignOutFormFromAuthStatusSignsOut() throws Exception {
+		MvcResult status = this.mvc.perform(get("/auth/status").with(ada())).andReturn();
+		Cookie cookie = status.getResponse().getCookie("XSRF-TOKEN");
+		String token = JsonPath.read(status.getResponse().getContentAsString(), "$.logoutForm.token");
+
+		assertThat(cookie).isNotNull();
+		this.mvc.perform(post("/logout").with(ada()).cookie(cookie).param("_csrf", token))
+			.andExpect(status().isFound());
 	}
 
 	@Test

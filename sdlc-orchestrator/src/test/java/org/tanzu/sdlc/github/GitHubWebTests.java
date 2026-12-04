@@ -55,6 +55,26 @@ class GitHubWebTests {
 	}
 
 	@Test
+	void theSignedInUserAsGitHubKnowsThem() throws Exception {
+		given(this.github.user("u-ada")).willReturn(new GitHubUser("ada", "Ada Lovelace",
+				"https://avatars.githubusercontent.com/u/1", "https://github.com/ada"));
+
+		this.mvc.perform(get("/api/github/user").with(ada()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.login").value("ada"))
+			.andExpect(jsonPath("$.avatarUrl").value("https://avatars.githubusercontent.com/u/1"));
+	}
+
+	@Test
+	void withoutAGitHubCredentialTheUserIsRefused() throws Exception {
+		given(this.github.user("u-ada")).willThrow(new GitHubException(401, "Requires authentication"));
+
+		this.mvc.perform(get("/api/github/user").with(ada()))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("github_401"));
+	}
+
+	@Test
 	void aRepositoryGitHubDoesntShowTheUserIs404() throws Exception {
 		given(this.github.repository("u-ada", "octo/secret")).willThrow(new GitHubException(404, "Not Found"));
 

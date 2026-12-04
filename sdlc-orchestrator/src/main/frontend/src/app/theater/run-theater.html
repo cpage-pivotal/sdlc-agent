@@ -1,0 +1,92 @@
+@if (store.error(); as error) {
+  <div class="sf-banner error" role="alert">
+    {{ error.status === 404 ? 'No such run, or it is not yours.' : error.detail }}
+    <a routerLink="/runs">All runs</a>
+  </div>
+} @else if (store.run(); as run) {
+  <section class="heading" aria-label="Run">
+    <div class="titles">
+      <div class="sf-eyebrow">{{ heading()?.eyebrow }}</div>
+      <h1 class="sf-title">{{ heading()?.title }}</h1>
+    </div>
+    <div class="chips">
+      <span class="sf-chip strong">{{ stageChip() }}</span>
+      @if (pace()) {
+        <span class="sf-chip">{{ pace() }}</span>
+      }
+      @if (run.status === 'RUNNING') {
+        <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+      }
+    </div>
+  </section>
+
+  @switch (run.status) {
+    @case ('AWAITING_APPROVAL') {
+      <div class="sf-banner done" role="status">
+        <strong>Ready for your decision.</strong>
+        <a mat-flat-button class="decide" [routerLink]="['/runs', run.id, 'approval']">Review and decide</a>
+      </div>
+    }
+    @case ('SUCCEEDED') {
+      <div class="sf-banner done" role="status">
+        <strong>The pull request is open.</strong>
+        @if (run.pullRequest) {
+          <a [href]="run.pullRequest" target="_blank" rel="noopener">{{ run.pullRequest }}</a>
+        }
+      </div>
+    }
+    @case ('REJECTED') {
+      <div class="sf-banner" role="status">Rejected: no pull request.@if (run.decision?.comment) { “{{ run.decision?.comment }}”}</div>
+    }
+    @case ('FAILED') {
+      <div class="sf-banner error" role="alert">
+        <span>
+          <strong>Failed ({{ run.failure?.code }}).</strong> {{ run.failure?.message }}
+          @if (failureAdvice()) {
+            {{ failureAdvice() }}
+          }
+        </span>
+        @if (run.failure?.code === 'user_delegation_required' && grantUrl()) {
+          <a [href]="grantUrl()" target="_blank" rel="noopener">Grant access</a>
+        }
+        <span class="actions">
+          <button mat-flat-button type="button" (click)="retry()" [disabled]="busy()">Retry</button>
+          <button mat-stroked-button type="button" (click)="discard()" [disabled]="busy()">Discard</button>
+        </span>
+      </div>
+    }
+    @case ('CANCELLED') {
+      <div class="sf-banner" role="status">
+        <span>Cancelled. It can go on from its last checkpoint.</span>
+        <span class="actions">
+          <button mat-flat-button type="button" (click)="retry()" [disabled]="busy()">Retry</button>
+          <button mat-stroked-button type="button" (click)="discard()" [disabled]="busy()">Discard</button>
+        </span>
+      </div>
+    }
+    @case ('DISCARDED') {
+      <div class="sf-banner" role="status">Discarded: the hosts released this run.</div>
+    }
+  }
+  @if (actionError(); as error) {
+    <div class="sf-banner error" role="alert">{{ error.detail }}</div>
+  }
+
+  <section class="stage" aria-label="Stage">
+    <app-pipeline-stage-map
+      [run]="run"
+      [state]="store.state()"
+      [speaking]="voice.speaking()"
+      [approverAvatar]="session.github()?.avatarUrl ?? null"
+      [approverInitials]="session.initials()"
+    />
+    <div class="floor" aria-hidden="true"></div>
+  </section>
+
+  <div class="panels">
+    <app-flow-log class="sf-card log" [state]="store.state()" />
+    <app-on-stage-now class="sf-card now" [run]="run" [state]="store.state()" />
+  </div>
+} @else {
+  <p class="sf-muted">Loading the run…</p>
+}

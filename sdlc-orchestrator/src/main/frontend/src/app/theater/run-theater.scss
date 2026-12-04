@@ -1,0 +1,65 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+
+  .titles {
+    flex: 1 1 400px;
+    min-width: 0;
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.decide {
+  margin-left: auto;
+}
+
+.stage {
+  background: var(--sf-stage);
+  border-radius: 28px;
+  padding: 20px 24px 0;
+  overflow: hidden;
+}
+
+.floor {
+  height: 20px;
+  margin: 0 -24px;
+  background: var(--sf-stage-floor);
+  border-top: 2px solid var(--sf-stage-line);
+}
+
+.panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+
+  .log {
+    flex: 999 1 560px;
+    min-width: 0;
+  }
+
+  .now {
+    flex: 1 1 360px;
+    min-width: 0;
+  }
+}

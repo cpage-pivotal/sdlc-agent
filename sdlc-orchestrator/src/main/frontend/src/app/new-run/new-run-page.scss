@@ -1,0 +1,78 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 880px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.repo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+
+  .name {
+    flex: 1 1 320px;
+  }
+  .base {
+    flex: 0 1 220px;
+  }
+  button {
+    margin-top: 8px;
+    height: 48px;
+  }
+}
+
+p {
+  margin: 0;
+}
+
+.warn {
+  color: var(--mat-sys-error);
+}
+
+.issues {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.issue {
+  padding: 4px 0;
+  border-top: 1px solid var(--mat-sys-surface-container-high);
+
+  .number {
+    font-weight: 700;
+    margin-right: 8px;
+  }
+  .issue-title {
+    font-weight: 600;
+    margin-right: 8px;
+  }
+}
+
+.text {
+  width: 100%;
+}
+
+.go {
+  display: flex;
+  justify-content: flex-end;
+
+  button {
+    height: 48px;
+    padding: 0 28px;
+  }
+}
+
+mat-button-toggle-group {
+  align-self: flex-start;
+}

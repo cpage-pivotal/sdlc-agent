@@ -535,7 +535,7 @@ Planned:
 - `run`: built in 3g (status above).
 - `ui`: SPA forwarding.
 
-**Frontend** (`sdlc-orchestrator/src/main/frontend`, Angular 21, zoneless `provideZonelessChangeDetection()`, signals, `@if`/`@for`, Material 3 tokens):
+**Frontend** (`sdlc-orchestrator/src/main/frontend`, Angular 22 (planned as 21), zoneless `provideZonelessChangeDetection()`, signals, `@if`/`@for`, Material 3 tokens):
 - Pages: Runs list, New run (issue picker or free text, repo), **Run theater** (the animated pipeline), and Approval panel (diff viewer, findings, deploy link, approve / request changes / reject).
 - Components:
   - `AgentAvatarComponent`: states idle / thinking / acting / speaking / done / blocked, with CSS keyframes on M3 motion tokens and `prefers-reduced-motion` handling.
@@ -555,6 +555,16 @@ Planned:
     - The "On stage now" panel repeats the active agent's meter as a bar.
     - Frontend only: the events are already in the run's log.
   - **Expand "What changed":** a toggle on the Approval screen (`aria-pressed`, Expand / Collapse) makes the diff fill the window, with the other panels hidden and the diff's height limit lifted. Esc closes it. Collapsed, the diff shows its first lines with a hint to expand.
+- **Status (2026-12-04): built in step 8.** As built:
+  - Angular 22.3 with Material 22.3, vitest and TypeScript 6 (target ES2023). Lazy routes: `runs`, `new`, `runs/:id` (theater) and `runs/:id/approval`. The theme comes from `ng generate @angular/material:theme-color` (`_theme-colors.scss`) plus `--mat-sys-*` overrides and `--sf-*` stage and motion tokens in `styles.scss`.
+  - Folders by feature: `session` (auth status, GitHub user, sign-out), `cast` (`Cast` over the manifest, `VoiceAlerts`, `AgentAvatar`, `ActorFace`), `theater` (the `run-state` reducer, `RunStore`, `PipelineStageMap`, `FlowLog`, `ActivityTicker`, `OnStageNow`, `RunTheater`), `approval` (`ApprovalPage`, `DiffViewer`, `approval-story`), `runs`, `new-run`, `shared`.
+  - The names differ from the plan: `VoiceAlerts` (not `VoiceAlertService`), `AgentAvatar`, `PipelineStageMap`, `ActivityTicker` (no `Component` suffix, the Angular 20+ style).
+  - **`run-state.ts` is a pure reducer** over the event log; `RunStore` (provided per page) feeds it from `EventSource` with `?after=lastSeq`, and closes the stream on a final status. It derives the hand-offs ("Who told whom"), each edge's last pill, the edges into whoever is working (drawn active), per-actor tool calls, plans, text and context usage, the commits and review rounds, and the stage (`stage.started` as well as `status`, because the backend sends `status` only when it changes). An alert attaches to the latest hand-off of the same voice that expects it; the host voices triage, the pipeline and the approver's decisions.
+  - **Live versus replayed alerts:** only alerts under 15 s old are played. Older ones show a line picked by `seq`, so a reload shows the same lines.
+  - **Backend additions:** `GET /api/github/user` (the approver's avatar; the GitHub endpoints moved under `/api/github`), `ui.UiRoutes` (forwards the SPA routes to `index.html`), and `logoutForm` in `/auth/status` (the masked CSRF token, so sign-out is a form POST that follows the redirects through Keycloak).
+  - **Mock backend:** `npm run mock` (`mock/server.mjs`, no dependencies, port 8090) scripts the design's run (acme/shop #42: a SEC-021 loop, STD-014 open, deploy, approval) and the decisions after it. `npm run start:mock` serves the UI against it. Used to check every screen in the browser, since Keycloak and Postgres don't run locally.
+  - **Build:** the Maven `frontend` profile runs Node v26.14.0 (Angular 22 needs `^22.22.3 || ^24.15 || >=26`), `npm ci`, `npm run build`, then `npm test` in the `test` phase, and copies `dist/frontend/browser` to `static/`.
+  - Tests: 14 vitest tests (the reducer, the approval story, the voice shuffle bag); the orchestrator's Java tests are 104 (7 new: the GitHub user, the UI routes, the sign-out form).
 
 **Assets** (`tools/media/`, run locally, not on CF). **Status (2026-12-04): built and generated in step 6.** As built:
 - The cast, in `agents.json`: each character's name, title, the actors it speaks for, persona, avatar subject and likeness reference, TTS voice (with alternates for auditions) and style, and **four lines per alert** it raises.
@@ -798,7 +808,7 @@ All three use the same mock run data and the cast's real avatars. The user picks
 5. ✅ C. cloud-foundry-mcp `pushApplicationFromSource` (done) and its vars follow-up for `sdlc-deployer` (done 2026-12-04; the network policy waits for step 9); B. the broker target (done).
 6. ✅ Media scripts, then generate avatars and voice lines (done 2026-12-04). The scripts, the roster and the three new alerts (`change_ready`, `changes_requested`, `rejected`) are done; the voices were chosen by audition and the 72 lines generated (MP3, 2–7 s each, 2.5 MB in all); the five avatars picked from candidates (S.A.N.T.A.'s redone from a cyborg reference image).
 7. ✅ E. Design proposals, then the user's choice (2026-12-04): made as a Design artifact, and the user chose "Studio flow" (see E).
-8. Angular UI per the chosen design.
+8. ✅ Angular UI per the chosen design (2026-12-04; as built under D, Frontend). `./mvnw verify` green with the `frontend` profile: 14 vitest tests and 104 orchestrator tests. Every screen was checked in the browser against the mock backend (`npm run mock`); the live check against Keycloak and the hosts waits for step 9.
 9. Probe block storage, the JDK toolchain and C2C TLS. Then deploy the four apps (the broker and cloud-foundry-mcp are already up), and do an end-to-end run.
    - **Watch compaction in the end-to-end run** (decided 2026-12-04: watch before changing anything).
      - Neither acp-spring nor the hosts compact; goose and codex do it themselves. The hosts set neither `GOOSE_AUTO_COMPACT_THRESHOLD` nor `GOOSE_CONTEXT_LIMIT`, so goose runs on its defaults and may not know the real context size of the model behind Tanzu AI Models. Whether codex compacts in ACP mode is unknown.
@@ -818,7 +828,7 @@ All three use the same mock run data and the cast's real avatars. The user picks
   - the agents' env lacks `OIDC_CLIENT_SECRET` (verified by a debug prompt `env | sort` in a test-only run);
   - the review loop fires on a seeded flaw.
 - **cloud-foundry-mcp:** unit tests for the guardrails (rejected host, space and name prefix). A manual push of a sample Spring Boot repo zip via the MCP inspector with a user token.
-- **UI:** Playwright CLI session (`playwright-cli -s=sdlc-ui open http://localhost:8080 --headed --persistent --browser=chrome`). Log in, start a run from an issue, watch the stage animations and voice alerts (with mute), open the deployed dev URL, and approve. Then confirm the PR link.
+- **UI:** `npm test` (vitest), and `npm run mock` with `npm run start:mock` for the screens without a backend. Then a Playwright CLI session (`playwright-cli -s=sdlc-ui open http://localhost:8080 --headed --persistent --browser=chrome`). Log in, start a run from an issue, watch the stage animations and voice alerts (with mute), open the deployed dev URL, and approve. Then confirm the PR link.
 - **CF end-to-end:** `cf push` the four apps and run the same scenario. Check that:
   - each host's broker exchange shows its own `agent` identity;
   - each MCP call reaches cloud-foundry-mcp with the user's token;

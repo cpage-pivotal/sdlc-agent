@@ -93,6 +93,21 @@ class GitHubClientTests {
 	}
 
 	@Test
+	void theUserAsGitHubKnowsThem() {
+		this.github.expect(requestTo(API + "/user"))
+			.andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer gh-ada"))
+			.andRespond(withSuccess("""
+					{"login":"ada","name":null,"avatar_url":"https://avatars.githubusercontent.com/u/1",
+					 "html_url":"https://github.com/ada"}""", MediaType.APPLICATION_JSON));
+
+		GitHubUser user = this.client.user("u-ada");
+
+		assertThat(user).isEqualTo(new GitHubUser("ada", null, "https://avatars.githubusercontent.com/u/1",
+				"https://github.com/ada"));
+		this.github.verify();
+	}
+
+	@Test
 	void aRepositorySaysWhetherTheUserMayPush() {
 		this.github.expect(requestTo(API + "/repos/octo/demo")).andRespond(withSuccess("""
 				{"full_name":"octo/demo","default_branch":"trunk","clone_url":"https://github.com/octo/demo.git",
