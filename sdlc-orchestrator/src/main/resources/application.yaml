@@ -79,8 +79,8 @@ spring:
     activate:
       on-profile: cloud
   datasource:
-    # Boot flattens VCAP_SERVICES into vcap.services.<instance>.credentials.*.
-    # TODO(9): confirm the sdlc-db binding's credential keys.
+    # Boot flattens VCAP_SERVICES into vcap.services.<instance>.credentials.*. The postgres-odb
+    # binding (verified 2026-12-04) has jdbcUrl (which also carries the user and password), user and password.
     url: ${vcap.services.sdlc-db.credentials.jdbcUrl}
-    username: ${vcap.services.sdlc-db.credentials.username:}
+    username: ${vcap.services.sdlc-db.credentials.user:}
     password: ${vcap.services.sdlc-db.credentials.password:}
