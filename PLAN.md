@@ -79,7 +79,7 @@ No token ever enters an agent process.
 2. **Orchestrator → host (A2A).** Every A2A call carries the user's access token as a bearer.
    - Each host is an OAuth2 resource server on the Keycloak issuer. It accepts only tokens whose `azp` is the orchestrator's client.
    - CF network policy allows only `sdlc-agent` → hosts.
-   - Transport: internal routes. Use container-to-container TLS (port 61443, Envoy with instance identity) if this foundation offers it; otherwise plain HTTP on the overlay. **To verify.**
+   - Transport: internal routes with container-to-container TLS: `https://sdlc-<role>.apps.internal:61443`, Envoy with the host's instance identity. **Verified 2026-12-04** (step 9 probe): this foundation offers it, and the cert chains to "Diego Instance Identity Intermediate CA", which the container's system trust store accepts.
 3. **Host → broker.**
    - The host exchanges the forwarded user token (RFC 8693, `POST /api/delegations/token`, mTLS with *its own* instance-identity cert) for a delegation: `sub` = the user, `agent` = the host app.
    - It does this once per (user, run) and caches the result.
@@ -600,12 +600,12 @@ Planned:
 
 - Env:
   - All: `SPRING_PROFILES_ACTIVE=cloud`, `BROKER_BASE_URL=https://agent-credential-broker.apps.internal:8443`, `OIDC_ISSUER_URI`.
-  - Orchestrator: `OIDC_CLIENT_ID/_SECRET`, `BROKER_PUBLIC_URL`, and the host base URLs (`http://sdlc-<role>.apps.internal:8080`).
+  - Orchestrator: `OIDC_CLIENT_ID/_SECRET`, `BROKER_PUBLIC_URL`, and the host base URLs (`https://sdlc-<role>.apps.internal:61443`, C2C TLS, verified in step 9).
   - Hosts: `SDLC_HOST_ROLE`, `SDLC_ORCHESTRATOR_CLIENT_ID` (the accepted `azp`), and `spring.ai.acp.harness.environment.inherit=false` (the default in the host's `application.yaml`).
   - Deployer: `SDLC_BITS_BASE_URL=http://sdlc-deployer.apps.internal:8080`.
 - Post-push:
   - `cf map-route sdlc-<role> apps.internal --hostname sdlc-<role>`, for each host.
-  - `cf add-network-policy sdlc-agent sdlc-<role> --port 8080` (or 61443 with C2C TLS), for each host.
+  - `cf add-network-policy sdlc-agent sdlc-<role> --port 61443` (C2C TLS), for each host.
   - `cf add-network-policy sdlc-agent agent-credential-broker --port 8443`, and the same for each host.
   - `cf add-network-policy cloud-foundry-mcp-server sdlc-deployer --port 8080`.
 - **Toolchain, verified 2026-12-03.** `cf ssh` is not available, so this was checked with one-off `cf run-task` probes on the stopped `spring-ai-acp-chat` droplet (goose-supply + `java_buildpack_offline` v5.3.0, cflinuxfs4).
@@ -640,14 +640,12 @@ Planned:
 - The host's `RunCapacity` refuses a run when the volume's usable space is below `sdlc.workspace.min-free` (default 2 GB). The A2A task fails with a capacity code, and the orchestrator shows it.
 - A mount is fixed when the container starts. Binding a new volume needs a restart, so there is no per-run provisioning; when 10 GB is not enough, move to a larger plan.
 - A block volume is assumed to attach to one container, so the volume-backed hosts run as 1 instance and push with the default (stop/start) strategy, not `--strategy rolling`.
-- **To verify** (the Broadcom docs cover setup only):
-  - the `VCAP_SERVICES` shape and default mount path;
-  - any bind parameter for a mount path;
-  - file ownership as `vcap`;
-  - whether the volume survives a restage;
-  - whether an app with more than one instance gets one volume per instance or is limited to one instance.
-
-  Probe before step 9: create the instance, bind it, then `cf ssh` and check `df -h`, `ls -ld` and `VCAP_SERVICES`.
+- **Verified 2026-12-04** (step 9 probe, `sdlc-coder-workspace` bound to a throwaway app):
+  - `VCAP_SERVICES`: `block-storage[0].volume_mounts[0]` = `{"container_dir": "/var/vcap/data/<instance_guid>", "mode": "rw", "device_type": "dedicated"}`, `credentials` empty. `WorkspaceVolume` reads exactly this.
+  - A dedicated 9.8 GB ext4 device (9.3 GB free when new), owned by `vcap:vcap`, writable. No bind parameter was needed.
+  - It survives a restage: files written before it were there after it.
+  - **One-off tasks don't get the mount**: `VCAP_SERVICES` names it, but the directory doesn't exist in a task container. Only the web instance can reach the volume.
+  - Not tested: more than one instance. The volume hosts stay at 1 instance, as planned.
 
 ### E. UI design proposals (Design artifact)
 
@@ -810,6 +808,18 @@ All three use the same mock run data and the cast's real avatars. The user picks
 7. ✅ E. Design proposals, then the user's choice (2026-12-04): made as a Design artifact, and the user chose "Studio flow" (see E).
 8. ✅ Angular UI per the chosen design (2026-12-04; as built under D, Frontend). `./mvnw verify` green with the `frontend` profile: 14 vitest tests and 104 orchestrator tests. Every screen was checked in the browser against the mock backend (`npm run mock`); the live check against Keycloak and the hosts waits for step 9.
 9. Probe block storage, the JDK toolchain and C2C TLS. Then deploy the four apps (the broker and cloud-foundry-mcp are already up), and do an end-to-end run.
+   - ✅ **The test target** (2026-12-04): https://github.com/cpage-pivotal/santas-workshop (public, `main`), local at `~/Projects/goose/santas-workshop`.
+     - Spring Boot 4.2, Java 21, Thymeleaf, Spring Data JDBC, H2 in memory seeded from `data.sql`. No bound services, so the deployer can push it as-is. `./mvnw verify` green (11 tests). It follows the org standards, so findings come from the change, not from the seed.
+     - Features `children`, `toys`, `wishes`, `home`; an `AGENTS.md` for the coder (build, layout, conventions).
+     - Eight open issues, labelled `small`/`medium`/`large`, written as a product owner would. The README's test catalog says what each exercises; the issues don't, so the coder isn't told:
+       - #1 countdown (happy path, fixed clock), #2 a seeded case-sensitive sort bug (`ORDER BY name` in H2), #3 search (SQL from user input);
+       - #4 out-of-stock wishes (across features), #5 a JSON feed (web-layer types, personal data), #6 state-changing form without auth (likely a review loop), #7 CSV export (formula injection);
+       - #8 PostgreSQL (the "not deployable" path; one to reject or request changes on).
+     - To retry an issue: close the PR and delete `sdlc/<runId>`.
+   - ✅ **Probes** (2026-12-04), from a throwaway app (the workshop jar plus a `.profile.d` script that logged its checks), since `cf ssh` still can't connect from this workstation (port 2222 on `ssh.sys` doesn't answer, though SSH is enabled in the space) and tasks don't get volume mounts:
+     - **Block storage:** as recorded under D, "Workspace disk". `sdlc-coder-workspace` now exists (empty, unbound); `sdlc-deployer-workspace` is created with the deploy.
+     - **JDK toolchain:** Adoptium's `latest/<v>/ga/linux/x64/jdk/hotspot` downloads and extracts onto the volume in 6–9 s; Temurin 21.0.13.1 and 17.0.21.1 both run `javac`. About 330 MB per JDK on the volume. The probe's JDKs were removed again, so the first real run downloads (and verifies) its own.
+     - **C2C TLS:** with a policy on port 61443, `https://<app>.apps.internal:61443` answered 200, under curl's system trust; plain 8080 works too. The orchestrator calls the hosts on 61443, and the policies `sdlc-agent → sdlc-<role>` are on 61443. Still to confirm at deploy: the JVM's trust (the Java buildpack's container security provider adds `/etc/cf-system-certificates`). `cloud-foundry-mcp-server → sdlc-deployer` stays on 8080: the bits URL carries its own one-time token.
    - **Watch compaction in the end-to-end run** (decided 2026-12-04: watch before changing anything).
      - Neither acp-spring nor the hosts compact; goose and codex do it themselves. The hosts set neither `GOOSE_AUTO_COMPACT_THRESHOLD` nor `GOOSE_CONTEXT_LIMIT`, so goose runs on its defaults and may not know the real context size of the model behind Tanzu AI Models. Whether codex compacts in ACP mode is unknown.
      - In a long review loop, note whether the context meter drops (a compaction) and whether the coder's NAMED session loses track of the plan or earlier rounds.
