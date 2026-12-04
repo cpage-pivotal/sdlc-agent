@@ -4,84 +4,145 @@
 
 The design doc "AcpHarnessAgent: ACP coding agents in Spring AI Agent" (application 1) sketches a pipeline: a ticket goes in, and a reviewed, approved pull request comes out. Its stages are Triage → Implement (goose, NAMED session) → parallel Security/Style reviews (Codex, plan mode) → findings loop back to Implement → human Approve (graph interrupt) → Open PR (plain Java node).
 
-We build a working version as a new app in `/Users/corby/Projects/goose/sdlc-agent` (currently empty) that runs on Cloud Foundry. It uses:
+We build a working version in `/Users/corby/Projects/goose/sdlc-agent` that runs on Cloud Foundry. It uses:
 - `spring-ai-acp-harness-client` 0.9.0-SNAPSHOT from `../acp-spring`. `AcpHarnessAgent` is already merged to `main` (#47, #49) in `integrations/spring-ai-acp-harness-client-agent`.
 - Spring AI Agent 0.8.0, groupId `org.springframework.experimental.ai`.
+- A2A (Agent-to-Agent protocol) between the orchestrator and the agent hosts.
 
 Additions to the doc's design:
 - A **Deploy** ACP agent between the review loop and Approve. It pushes a dev build to CF when the repo is deployable, so the approver can try the running app.
 - A **Spring Boot + Angular (Material 3, zoneless, signals) UI**. It shows agent activity as an animated pipeline, with Gemini-generated avatars and prerendered voice lines for alerts.
 - **End-to-end user identity.** Every external action runs as the logged-in user.
+- **Agents run in their own CF apps** (topology below), not inside the orchestrator.
 
 Decisions made with the user:
 - Identity is user-delegated via `agent-credential-broker`.
 - Deploys go through an extended `cloud-foundry-mcp`.
 - Users log in with Keycloak OIDC, the same issuer the broker trusts.
 - Tickets are GitHub Issues or free text.
+- Agent workspaces that need more disk get `block-storage` volumes (2026-12-03).
+- **The ACP agents run as separate CF apps ("agent hosts"), one per role, reached over A2A** (2026-12-03).
+  - We don't invent a protocol: A2A is the standard for this, and Spring already has A2A support (`spring-ai-community/spring-ai-a2a` for servers, `spring-ai-agent-utils-a2a` for clients).
+  - The missing generic piece is a bridge between Spring AI Agent's `Agent` and A2A, in both directions. It is built here as a standalone module and proposed upstream (work item F).
+  - The encoding of `AcpHarnessAgentEvent` goes to acp-spring (work item G).
+
+## Topology
+
+```
+                 browser (Keycloak login)
+                        │
+                ┌───────▼────────┐   Postgres (sdlc-db)
+                │   sdlc-agent   │── runs, events, checkpoints
+                │  orchestrator  │   triage chat model (Tanzu AI Models)
+                │ graph · UI · SSE│   broker: github (issues, diff, PR)
+                └──┬─────┬─────┬─┘
+        A2A + user │     │     │  bearer, over *.apps.internal
+         ┌─────────▼┐ ┌──▼─────────┐ ┌▼──────────────┐
+         │sdlc-coder│ │sdlc-reviewer│ │ sdlc-deployer │
+         │  goose   │ │ codex (plan)│ │    goose      │
+         │ volume   │ │             │ │ volume · bits │
+         └────┬─────┘ └─────┬──────┘ └──┬────────┬───┘
+              └─────────────┴───────────┘        │ MCP (loopback proxy, user's CF token)
+        broker (mTLS, each host's own identity)  ▼
+                                     cloud-foundry-mcp-server ──► CF API (dev-* apps)
+```
+
+| App | Runtime | Host's broker systems | Agent's MCP servers | Disk |
+|---|---|---|---|---|
+| `sdlc-agent` (orchestrator) | none (graph, UI, triage `ChatClientAgent`) | `github` (issues, compare, PR) | n/a | container |
+| `sdlc-coder` | goose | `github` (clone, commit, push) | none | block storage |
+| `sdlc-reviewer` | codex, mode `plan`, policy deny | `github` (clone, read-only) | none | container |
+| `sdlc-deployer` | goose | `github` (clone), `cloud-foundry` | `cloud-foundry` only | block storage |
+
+Why separate apps instead of agent subprocesses in the orchestrator:
+- **Security boundary.** An agent's shell runs as the same `vcap` user as the JVM that started it. Filtering the environment (work item A) stops *inheritance*. It does not stop that shell from reading `/proc/<jvm-pid>/environ` or the CF instance-identity key, or from opening other runs' clones. (To confirm with `cf ssh`.)
+  - In its own app, an agent can only reach its host, which holds no OIDC client secret, no database, and only that role's systems.
+  - The orchestrator's secrets are out of every agent's reach.
+- **Agent identity.** The broker binds a delegation to the mTLS identity that presents it (`CredentialController`: the cert must match the delegation's `agent` claim). Each host exchanges for itself, so a delegation names `app:sdlc-coder`, not the orchestrator.
+  - Least privilege is still each host's own choice (which systems it asks for) until the broker adds a per-agent policy (work item H).
+- **Resources.**
+  - Memory: about 650 MB per agent process, sized per role instead of one 6G container.
+  - Disk: block storage only where builds happen.
+  - Toolchains: JDK, Maven and Node only on the coder and deployer.
+- **Independent restart, scaling and deploy.**
+
+Residual risk to note: runs of the same role still share that host's container. One user's coder run can read another's clone on `sdlc-coder`. Full per-run isolation (e.g. a CF task per run on the host's droplet) is a later option.
 
 ## Identity model: yes, the user's identity reaches the agents
 
-The token never enters an agent process.
+No token ever enters an agent process.
 
-1. **User → UI.** The user logs in with Spring Security `oauth2Login` against Keycloak (registration `sso`). This is the pattern in `spring-ai-acp-chat/.../auth/SecurityConfig.java`.
-2. **UI → broker.**
-   - At run start, the app exchanges the user's access token for a broker delegation JWT (RFC 8693, `POST /api/delegations/token`, mTLS with the CF instance-identity cert).
-   - The delegation's `sub` is the user. Its `agent` claim is this app's workload identity (`organization:…/space:…/app:…`).
-   - **Per-role delegations:** each ACP role gets its own delegation, scoped to only the systems it needs:
+1. **User → orchestrator.** The user logs in with Spring Security `oauth2Login` against Keycloak (registration `sso`), as in `spring-ai-acp-chat/.../auth/SecurityConfig.java`.
+   - The orchestrator keeps the user's access token fresh via `OAuth2AuthorizedClientManager` (refresh token).
+   - Approval resumes always happen with the user present (they click Approve), so a fresh token is available then too.
+2. **Orchestrator → host (A2A).** Every A2A call carries the user's access token as a bearer.
+   - Each host is an OAuth2 resource server on the Keycloak issuer. It accepts only tokens whose `azp` is the orchestrator's client.
+   - CF network policy allows only `sdlc-agent` → hosts.
+   - Transport: internal routes. Use container-to-container TLS (port 61443, Envoy with instance identity) if this foundation offers it; otherwise plain HTTP on the overlay. **To verify.**
+3. **Host → broker.**
+   - The host exchanges the forwarded user token (RFC 8693, `POST /api/delegations/token`, mTLS with *its own* instance-identity cert) for a delegation: `sub` = the user, `agent` = the host app.
+   - It does this once per (user, run) and caches the result.
+   - The broker accepts any valid Keycloak user JWT as the subject (`SubjectTokenValidator` checks the signature, issuer and `sub` only), so this needs no broker change.
+4. **Broker → agent.** The host's role pool gets a `BrokerMcpCredentialsProvider` for that role's MCP servers. acp-spring's per-session loopback `McpProxy` injects the user's OAuth token upstream. The agent only sees `http://127.0.0.1:<port>/<random>/<server>`.
+5. **Principal on every turn.** The host sets `.attribute(AcpHarnessAgent.PRINCIPAL, ctx -> principal)` from the authenticated A2A request. The ThreadLocal resolver isn't relied on.
+6. **Git runs as the user, outside the agents.**
+   - Hosts clone, and the coder commits and pushes, with JGit and the user's GitHub token from the host's own delegation.
+   - The orchestrator lists issues, reads the diff (compare API) and opens the PR with its own `github` delegation.
+   - Commits are authored by the user, with `Co-authored-by:` trailers naming the agent role.
+   - The PR body records the run id, the agent roster and the review verdicts.
+7. **CF deploy runs as the user.**
+   - The deployer agent calls `cloud-foundry-mcp` through the loopback proxy with the user's UAA token (`cloud_controller.*` scopes). `cloud-foundry-mcp` relays it to the CF API (`auth/UserScopedCfClientFactory`).
+   - Teardown of the dev app is plain Java on the deployer host, with the same token.
+8. **Env hygiene.** Still on (`environment.inherit=false`) inside every host. In a host, the agent's reach is that host's own identity and that role's systems.
+9. **Missing grants.** At run start, the orchestrator checks the user's broker grant status for `github` and `cloud-foundry` (`BrokerStatusController` pattern). If one is missing, the run doesn't start, and the UI links to the broker's `/grants` page. A host that still gets `user_delegation_required` fails the A2A task with that code, and the orchestrator shows the same link.
 
-     | Role | Systems |
-     |---|---|
-     | coder | `github` |
-     | reviewers | none |
-     | deployer | `cloud-foundry` |
-     | app's own Java nodes | `github` |
+## Pipeline graph (orchestrator, Spring AI Agent 0.8.0)
 
-     This is both agent identity and least privilege.
-3. **Broker → agent.** Each role's `AcpHarnessClient` gets its own `BrokerMcpCredentialsProvider` with that role's servers. acp-spring's per-session loopback `McpProxy` routes MCP calls upstream and injects the user's OAuth token. The agent only sees `http://127.0.0.1:<port>/<random>/<server>`.
-4. **Principal on every turn.** Set `.attribute(AcpHarnessAgent.PRINCIPAL, ctx -> principal)` on every agent. Do not rely on the ThreadLocal resolver, because the parallel reviewers run on other threads.
-5. **Git and PRs run as the user, outside the agents.** Plain-Java nodes call the broker for the user's GitHub token, then:
-   - clone and push with JGit;
-   - list issues and open the PR with the GitHub REST API.
-
-   Commits are authored by the user, with `Co-authored-by:` trailers naming each agent role. The PR body records the run id, the agent roster and the review verdicts.
-6. **CF deploy runs as the user.** The broker's `cloud-foundry` target is restored. The user grants it once on the broker's grants page, and the token is a UAA token with `cloud_controller.*` scopes. `cloud-foundry-mcp` already relays a user JWT to the CF API (`auth/UserScopedCfClientFactory`).
-7. **Env hygiene (prerequisite).** Agent subprocesses currently inherit the whole JVM environment, including `VCAP_SERVICES`, `OIDC_CLIENT_SECRET` and broker URLs (acp-core `AgentParameters.inheritEnvironment=true`). Without a fix, an agent could read the app's secrets. This needs a change in acp-spring (below).
-8. **Missing grants.** If the broker returns `user_delegation_required` for a system, the run pauses before starting. The UI links to the broker's `/grants` page (`BrokerStatusController` pattern).
-
-## Pipeline graph (Spring AI Agent 0.8.0)
-
-Built with `Graph.builder().inputType(Ticket.class)…` / `GraphBuilder.edge|conditionalEdge|transformingEdge`. The signatures were verified in `~/.m2/.../spring-ai-graph-0.8.0.jar` and `spring-ai-agent-0.8.0.jar`.
+Built with `Graph.builder().inputType(Ticket.class)…` / `GraphBuilder.edge|conditionalEdge|transformingEdge`. The signatures were verified in `~/.m2/.../spring-ai-graph-0.8.0.jar` and `spring-ai-agent-0.8.0.jar`. Remote nodes are the bridge's `Agent` implementation (work item F) pointed at a host.
 
 ```
-prepareWorkspace (Java: broker github token → JGit clone into runs/<runId>, branch sdlc/<runId>)
- → triage      ChatClientAgent (Tanzu AI Models chat model), Ticket → Plan
- → implement   AcpHarnessAgent goose, NAMED, auto-approve in jailed workspace, Plan|ReviewFeedback → ChangeSummary
- → reviews     AgentNodes.parallel("reviews", [security, style], SelectionPolicy.all(), merge → ReviewVerdict)
-               AcpHarnessAgent codex, mode "plan", policy deny, typed List<Finding>
+triage       ChatClientAgent (Tanzu AI Models chat model), Ticket → Plan
+ → implement  remote: sdlc-coder, A2A contextId = runId (the host's NAMED session),
+              Plan|ReviewFeedback → ChangeSummary{headSha, files, summary}
+              (the host clones/creates sdlc/<runId> on the first turn; commits and pushes after every turn)
+ → reviews    AgentNodes.parallel("reviews", [security, style], SelectionPolicy.all(), merge → ReviewVerdict)
+              remote: sdlc-reviewer, one A2A skill per reviewer, each in its own context; clones headSha → List<Finding>
  → conditionalEdge(verdict.blocking() && iteration < 3) → implement   (transformingEdge to ReviewFeedback)
- → publishBranch (Java: commit + push sdlc/<runId> as the user)
- → deploy      AcpHarnessAgent goose, allowlist = cloud-foundry MCP tools only, DeployRequest → DeployResult{deployed, url, reason}
- → approve     AgentNodes.interrupt("approve", ApprovalPacket → ApprovalDecision)
- → conditionalEdge(decision.approved) → openPullRequest (Java: GitHub REST as the user, links issue)
+ → deploy     remote: sdlc-deployer, DeployRequest{repo, headSha} → DeployResult{deployed, url, reason}
+ → approve    AgentNodes.interrupt("approve", ApprovalPacket → ApprovalDecision)
+ → conditionalEdge(decision.approved) → openPullRequest (Java: GitHub REST as the user, links the issue)
    else (changes requested) → implement with the approver's comment; (rejected) → cleanup
- → cleanup     (Java, after PR or reject: delete the dev app via the CF API with the user's broker CF token; close role pools; remove workspace)
+ → cleanup    (Java, after PR or reject: deployer host's teardown skill deletes the dev app;
+              every host releases the run's sessions and workspace)
 ```
+
+`prepareWorkspace` and `publishBranch` from the earlier design are gone. The coder host owns the branch, and every turn ends pushed.
 
 Notes:
-- **One `AcpHarnessClientPool` per run and role**, with workspace `runs/<runId>`. This is required because the workspace is fixed per client.
-  - The pool is built with `AcpHarnessSettings.builder(runtimeId, workspace)` plus `.permissions(...)`, `.mcpServers(...)` and `.mcp(...)`.
-  - Pools are closed in `cleanup`.
-  - A `RunCapacity` semaphore caps concurrent runs (default 2), because each process takes about 650 MB.
-- **Coder loop:** the coder's NAMED session hears the findings only. Session reuse across graph-cycle iterations is untested upstream (the name is agentName + sessionId + context path). The first build step adds a wire test for it in our app using `ScriptedAcpAgent` from `spring-ai-acp-harness-client-test`.
+- **Hosts:**
+  - One `AcpHarnessClientPool` per run and role, rooted at `runs/<runId>`, because the workspace is fixed per client.
+  - Built with `AcpHarnessSettings.builder(runtimeId, workspace)` plus `.permissions(...)`, `.mcpServers(...)` and `.mcp(...)`, from the bound `AcpProperties` template.
+  - Released on the orchestrator's cleanup call or after an idle TTL.
+  - Each host has its own `RunCapacity` (concurrent runs, free disk).
+- **Coder loop:**
+  - The coder's NAMED session hears the findings only.
+  - Session reuse across graph-cycle iterations is untested upstream (the name is agentName + sessionId + context path). Over A2A, the host keys the session by `contextId`.
+  - A wire test through the bridge with `ScriptedAcpAgent` comes first in the host slice.
+  - A run is pinned to the host instance that holds its session. Hosts start at 1 instance; with more, the orchestrator records the instance index and calls `<index>.sdlc-coder.apps.internal`.
 - **Deploy agent:**
-  - Its input carries a one-time `bitsUrl`. It inspects the repo to decide whether it is deployable (a web app, with a buildpack/CNB-detectable stack), picks memory, env and lifecycle, and calls `pushApplicationFromSource`.
+  - The host builds the artifact itself (the Java buildpack does not compile source; see C) and serves a one-time `bitsUrl` on its own internal route.
+  - The agent inspects the repo to decide whether it is deployable (a web app with a buildpack-detectable stack), picks memory and env, and calls `pushApplicationFromSource`.
   - It returns a typed `DeployResult`. "Not deployable" is a valid result, not a failure.
   - The app name is `dev-<repo>-<runId>`.
 - **Approval:**
-  - The UI shows the diff, review verdicts, deploy URL and agent transcripts. It resumes the run with `agent.resumeRun(runId, ApprovalDecision)`.
-  - Run state (run id, stage, events, decision) persists in Postgres.
-  - Checkpointing: `org.springframework.experimental.ai:spring-ai-agent-checkpoint:0.8.0` is on Maven Central (verified in step 1). `CheckpointFeature(CheckpointStore)` is a `Feature` + `RunHook` + `TurnHook` + `NodeInterceptor`. `CheckpointStore` has three methods: `save(RunIdentification, ResumeState)`, `getLatestSnapshot(RunIdentification)` and `delete(RunIdentification)`. It ships `InMemoryCheckpointStore` and `FileCheckpointStore(File)`. We write a small `JdbcCheckpointStore` on Postgres, so an interrupted run survives a restart.
-  - Because the branch is already pushed before Approve, a resumed run after a restart rebuilds its workspace by re-cloning the branch.
+  - The UI shows the diff (GitHub compare as the user), review verdicts, deploy URL and agent transcripts.
+  - It resumes the run with `agent.resumeRun(runId, ApprovalDecision)`.
+  - Run state (run id, stage, events, decision, host instance) persists in Postgres.
+  - Checkpointing: `org.springframework.experimental.ai:spring-ai-agent-checkpoint:0.8.0` is on Maven Central (verified in step 1).
+    - `CheckpointFeature(CheckpointStore)` is a `Feature` + `RunHook` + `TurnHook` + `NodeInterceptor`.
+    - `CheckpointStore` has three methods: `save(RunIdentification, ResumeState)`, `getLatestSnapshot(RunIdentification)` and `delete(RunIdentification)`.
+    - It ships `InMemoryCheckpointStore` and `FileCheckpointStore(File)`. We write a small `JdbcCheckpointStore` on Postgres, so an interrupted run survives an orchestrator restart.
+  - The branch is pushed after every coder turn. So a host that lost a run's workspace (restart) re-clones `sdlc/<runId>`. A lost coder session is replaced by a fresh one, seeded with the plan and the last feedback.
 
 ## Work items by repository
 
@@ -101,8 +162,9 @@ Notes:
   - terminals;
   - Boot binding.
 - Docs (`configuration/permissions.md`, `properties.md`) and the CHANGELOG are updated.
-- Verified: `./mvnw install` passed across all 18 modules. 836 tests ran with 0 failures; the 71 skipped are the opt-in live-agent suites. Formatting and NullAway are clean, and the SNAPSHOT is installed in `~/.m2`.
+- Verified: `./mvnw install` passed across all 18 modules. 836 tests ran with 0 failures; the 71 skipped are the opt-in live-agent suites. Formatting and NullAway are clean, and the SNAPSHOT is installed in `~/.m2` (reinstalled from `e8c2908` on 2026-12-03).
 - For sdlc-agent: goose on CF has to get its provider config from `spring.ai.acp.harness.provider.*` (or `GOOSE_*`), not ambient `OPENAI_*` vars.
+- Limit, which motivated the separate hosts: env filtering does not stop a same-UID shell from reading the parent JVM's `/proc/<pid>/environ`.
 
 Original scope:
 
@@ -133,11 +195,12 @@ Original scope:
 **Status (2026-12-03):** done and deployed. On `main`: `7a0891a` (Boot 4.2.0 / Spring AI 2.1.0 / cf-java-client 5.19 / mcp-server-security 0.1.15), `efbbbc1` (push tool), `cb82661` (logs tool). As built:
 - Deployed as `cloud-foundry-mcp-server` in `solution-architects/goose`, bound to `agent-sso` (p-identity `uaa` plan). URL: `https://cloud-foundry-mcp-server.apps.tas-ndc.kuhn-labs.com/mcp`. RFC 9728 metadata advertises `https://login.sys.tas-ndc.kuhn-labs.com`; JWTs are validated against the `uaa.sys` issuer. Env: `CF_ORG/CF_SPACE` defaults, `CF_DEPLOY_ALLOWED_SOURCE_HOSTS=sdlc-agent.apps.internal`, `CF_DEPLOY_ALLOWED_SPACES=goose`, `CF_DEPLOY_APP_NAME_PREFIX=dev-`. Redeploy with `cf push --vars-file=vars.yaml` from the repo. The manifest is parameterized (`02a6bc4`): `SSO_SERVICE`, `CF_ORG/CF_SPACE` and the `CF_DEPLOY_*` guardrails are vars. The goose values live in the local, gitignored `vars.yaml`; `vars.yaml.example` documents the keys.
 - `pushApplicationFromSource(applicationName, sourceUrl, buildpacks?, memory?, disk?, instances?, environment?, organization?, space?)` → `DeployResult{succeeded, state, urls, message, recentLogs}`. It uses cf-java-client `pushManifestV3`: create or update, random route on first push, staging up to 15 min, running up to 5 min. A failed staging or start is a result carrying 60 log lines, not a tool error.
-- **No CNB**: `diego_cnb` is disabled on this foundation and there are no CNB buildpacks, so the tool uses the buildpack lifecycle and auto-detects unless `buildpacks` is given. **The Java buildpack does not compile source**, so for Spring Boot repos the sdlc-agent must build the jar and serve that, not the source tree (a jar is a zip).
+- **No CNB**: `diego_cnb` is disabled on this foundation and there are no CNB buildpacks, so the tool uses the buildpack lifecycle and auto-detects unless `buildpacks` is given. **The Java buildpack does not compile source**, so for Spring Boot repos the deployer host must build the jar and serve that, not the source tree (a jar is a zip).
 - Guardrails: `allowed-source-hosts` empty disables the tool. Also: http(s) only, no user info, no redirects, 256 MB / 2 min limits, and messages never echo the URL query (the bits token).
 - Old `pushApplication` (a path on the server's own disk, hard-coded Java 17) removed. Also removed the `io.modelcontextprotocol=DEBUG` default, which logged full tool arguments.
 - New `applicationLogs(applicationName, lines?, sources?, ...)`: reads Log Cache newest-first like `cf logs --recent`, with an optional source filter (`APP`, `STG`, `RTR`, ...). Note that **Log Cache retention here is short** (an app's logs from ~30 min earlier were already evicted), so the deploy agent should read logs right after deploying.
 - The public route is behind Cloudflare, which 403s the `Python-urllib` user agent. Java/Reactor Netty UAs are fine.
+- **Follow-up for the host topology** (vars only, no code): `CF_DEPLOY_ALLOWED_SOURCE_HOSTS=sdlc-deployer.apps.internal`, and the network policy becomes `cloud-foundry-mcp-server → sdlc-deployer`.
 
 Original scope:
 
@@ -153,39 +216,87 @@ Original scope:
 - Fix the existing `pushApplication` hard-coded JRE 17 only if it is trivial; otherwise leave it.
 - Add unit tests for the guardrails and the request construction.
 
-### D. `sdlc-agent` (new app, the main work)
+### D. `sdlc-agent` repo (the main work)
 
-**Build and dependencies:**
-- Maven, Boot 4.2.0, Spring AI 2.1.0, Java 21.
-- `spring-ai-acp-harness-client-boot-starter-goose` and `-codex`, `spring-ai-acp-harness-client-agent`, `spring-ai-agent` 0.8.0, `spring-ai-agent-session`.
-- `spring-boot-starter-webmvc`, `-security`, `-oauth2-client`, `-data-jdbc` + Postgres, Flyway, JGit.
-- Disable the auto-configured single `AcpHarnessClient` and build role pools ourselves.
-- The frontend build reuses `spring-ai-acp-chat`'s `pom.xml` setup: `frontend-maven-plugin` 1.15.1 (`npm ci`/`npm run build` in `src/main/frontend`), then copy to `static/`.
+**Build:**
+- Multi-module Maven, Boot 4.2.0, Spring AI 2.1.0, Java 21. Package-by-feature, records and lambdas.
+- Modules:
 
-**Packages** (package-by-feature, records and lambdas), under `org.tanzu.sdlc`:
-- `identity`
-  - SecurityConfig, auth status.
-  - Broker client, ported from `spring-ai-acp-chat/.../broker/`: `HttpCredentialBroker`, `InstanceIdentitySSLContextFactory`, `BrokerMcpCredentialsProvider`.
-  - `DelegationTokens`, extended to key by (principal, role).
-  - `RoleDelegations` performs the per-role token exchange.
-- `ticket`: `Ticket` record, GitHub issue listing as the user, free-text tickets.
-- `workspace`: `RunWorkspace` (clone, branch, commit, push with JGit and the user's token; cleanup).
-- `agents`: `AgentRole` enum (TRIAGE, CODER, SECURITY_REVIEWER, STYLE_REVIEWER, DEPLOYER, APPROVER), `RolePools` (per-run `AcpHarnessClientPool` per role and its settings), agent builders, instructions in `src/main/resources/agents/*.md`.
-- `pipeline`: typed records (`Plan`, `ChangeSummary`, `Finding`, `ReviewVerdict`, `DeployRequest`, `DeployResult`, `ApprovalPacket`, `ApprovalDecision`), the `PipelineGraph` factory, `PipelineRunner` (starts, resumes and cancels runs; `RunCapacity`).
-- `deploy`: the `BitsController` serves the one-time zip of `runs/<runId>` (excluding `.git`) on the internal route, with token, expiry and single use.
+| Module | What | CF apps |
+|---|---|---|
+| `a2a-agent-bridge` | Generic `Agent` ↔ A2A bridge (work item F). No sdlc or ACP dependencies. Package `org.tanzu.agent.a2a`, renamed on contribution. | n/a (library) |
+| `sdlc-host` | The agent host. One codebase; the role comes from `SDLC_HOST_ROLE=coder\|reviewer\|deployer`. | `sdlc-coder`, `sdlc-reviewer`, `sdlc-deployer` |
+| `sdlc-orchestrator` | Graph, UI, persistence. The CF app keeps the name `sdlc-agent`. | `sdlc-agent` |
+
+- 3a's single-module skeleton is split into these:
+  - `AgentRuntimes` and the `AcpProperties` template → `sdlc-host`;
+  - schema, Postgres and Flyway → `sdlc-orchestrator`.
+- The frontend build (`frontend-maven-plugin` 1.15.1, a profile active once `src/main/frontend/package.json` exists) moves into `sdlc-orchestrator`.
+
+**`a2a-agent-bridge`** (design gated on the research in 3b):
+- `RemoteA2aAgent<I, O>`: a Spring AI Agent `Agent` backed by an A2A client, usable as a graph node.
+- `AgentA2aExecutor`: exposes any `Agent` as an a2a-java `AgentExecutor` on the server side.
+- Mapping:
+  - input → message (text part + JSON data part);
+  - typed output ← artifact data part, deserialized to `O`;
+  - `AgentRun` events ↔ status updates, through an `EventCodec` SPI (acp-spring supplies one for `AcpHarnessAgentEvent`, work item G);
+  - session ↔ `contextId`;
+  - interrupt / `InteractionRequiredException` ↔ `input-required`;
+  - run cancel ↔ `tasks/cancel`;
+  - caller identity ↔ the A2A security scheme (bearer). A client interceptor forwards the user's token.
+- Reuse `spring-ai-a2a` (server auto-config) and `spring-ai-agent-utils-a2a` (client) where 3b shows they fit; otherwise build on the a2a-java SDK directly.
+
+**`sdlc-host`** packages, under `org.tanzu.sdlc.host`:
+- `identity`:
+  - resource server (Keycloak issuer, `azp` = orchestrator client);
+  - broker client, ported from `spring-ai-acp-chat/.../broker/`: `HttpCredentialBroker`, `InstanceIdentitySSLContextFactory`, `BrokerMcpCredentialsProvider`;
+  - `RunDelegations`: exchange per (user, run) for this role's systems, cached.
+- `workspace`:
+  - `WorkspaceVolume` (block storage, below);
+  - `RunWorkspace`: JGit clone or fetch, checkout of a SHA, and for the coder, commit and push with `Co-authored-by:`; release.
+- `agents`:
+  - `HostRole` (CODER, REVIEWER, DEPLOYER) and the role's agents (reviewer: SECURITY, STYLE);
+  - `RolePools`: a per-run `AcpHarnessClientPool` built from the `AcpProperties` template;
+  - the `AcpHarnessAgent` builders, with `PRINCIPAL` and typed output;
+  - instructions in `src/main/resources/agents/*.md`.
+- `a2a`:
+  - the agent card and one skill per agent, exposed through the bridge;
+  - `contextId` = runId (the NAMED session);
+  - `RunCapacity`;
+  - release and cleanup.
+- `deploy` (deployer role only):
+  - `ArtifactBuilder` builds the jar (or zips the source for non-JVM stacks) on the volume;
+  - `BitsController` serves it on `sdlc-deployer.apps.internal` with a token, an expiry and single use;
+  - `Teardown` deletes `dev-<repo>-<runId>` via the CF API with the user's token.
+
+**`sdlc-orchestrator`** packages, under `org.tanzu.sdlc`:
+- `identity`:
+  - `SecurityConfig` (`oauth2Login`);
+  - `UserTokens` (`OAuth2AuthorizedClientManager`, refresh);
+  - the broker client (its own `github` delegation);
+  - grant pre-flight;
+  - `/auth/status`.
+- `ticket`: the `Ticket` record, GitHub issue listing as the user, free-text tickets.
+- `github`: compare (diff) and pull requests, as the user.
+- `agents`: `RemoteRoles` holds the bridge clients per host, the token-forwarding interceptor and instance pinning.
+- `pipeline`:
+  - typed records (`Plan`, `ChangeSummary`, `Finding`, `ReviewVerdict`, `DeployRequest`, `DeployResult`, `ApprovalPacket`, `ApprovalDecision`), in a small shared `contract` package that the host also uses;
+  - the `PipelineGraph` factory;
+  - `PipelineRunner` (starts, resumes and cancels runs);
+  - `JdbcCheckpointStore`.
 - `run`:
   - `RunEventMapper` maps `AgentRun#events()` to UI events:
     - `NodeEvent` → stage enter/exit;
     - `ModelFrameEvent` → text deltas;
-    - `AcpHarnessAgentEvent` → tool/plan/usage. Since acp-spring #51 (`e8c2908`), `ToolCallStarted.status()` tells a `PENDING` call (announced, maybe awaiting permission) from one that is running, so the UI can show "waiting" and "acting" separately;
+    - `AcpHarnessAgentEvent` (rebuilt by the bridge from the host's stream) → tool/plan/usage. Since acp-spring #51 (`e8c2908`), `ToolCallStarted.status()` tells a `PENDING` call (announced, maybe awaiting permission) from one that is running, so the UI can show "waiting" and "acting" separately;
     - `RunInterruptedEvent` → awaiting approval.
   - It derives semantic **alerts** (`started`, `finding_raised`, `all_clear`, `fix_applied`, `deploy_succeeded`, `deploy_skipped`, `awaiting_approval`, `pr_opened`, `failed`).
   - `RunRepository` (Postgres: runs and an event log for replay and late join).
   - `RunStreamController` provides SSE, reusing `SseTurn` techniques: `X-Accel-Buffering: no`, text batching, and dispose-on-disconnect, which here does not cancel the run.
   - `RunController` covers start, approve, request changes, reject and cancel.
-- `ui`: SPA forwarding, `/auth/status`.
+- `ui`: SPA forwarding.
 
-**Frontend** (`src/main/frontend`, Angular 21, zoneless `provideZonelessChangeDetection()`, signals, `@if`/`@for`, Material 3 tokens):
+**Frontend** (`sdlc-orchestrator/src/main/frontend`, Angular 21, zoneless `provideZonelessChangeDetection()`, signals, `@if`/`@for`, Material 3 tokens):
 - Pages: Runs list, New run (issue picker or free text, repo), **Run theater** (the animated pipeline), and Approval panel (diff viewer, findings, deploy link, approve / request changes / reject).
 - Components:
   - `AgentAvatarComponent`: states idle / thinking / acting / speaking / done / blocked, with CSS keyframes on M3 motion tokens and `prefers-reduced-motion` handling.
@@ -207,34 +318,52 @@ Original scope:
   - use stdlib only and run with `python3 -I`.
 - The generated assets are committed.
 
-**CF** (`manifest.yml` and `vars.yaml.example`):
-- Buildpacks: `goose-supply-buildpack`, `codex-supply-buildpack`, then `java_buildpack_offline`.
-- 6G memory and 4G disk.
-- Services: Tanzu AI Models (for goose, codex and triage), `sdlc-db` (Postgres), `sdlc-workspace` (block storage, below).
-- 1 instance.
-- Env:
-  - `SPRING_PROFILES_ACTIVE=cloud`, `OIDC_*`, `BROKER_BASE_URL=https://agent-credential-broker.apps.internal:8443`, `BROKER_PUBLIC_URL`.
-  - `SDLC_WORKSPACE_ROOT=/home/vcap/app/runs`, `SDLC_BITS_BASE_URL=http://sdlc-agent.apps.internal:8080`.
-  - `spring.ai.acp.harness.environment.inherit=false`.
-- Post-push:
-  - `cf map-route sdlc-agent apps.internal --hostname sdlc-agent`
-  - `cf add-network-policy sdlc-agent agent-credential-broker --port 8443`
-  - `cf add-network-policy cloud-foundry-mcp-server sdlc-agent --port 8080`
-- Check git availability on cflinuxfs4 with `cf ssh`. JGit avoids needing it.
+**CF** (one `manifest.yml` with four apps, and `vars.yaml.example`):
 
-**Workspace disk (block storage):**
-- The agents are subprocesses in the sdlc-agent container, so they share its disk. The coder and the deployer need the most: a clone, a build (`target/`, `node_modules/`) and the build-tool caches (`~/.m2`, npm, Gradle). Reviewers only read. The 4G container disk also has to hold the droplet, the JDK and the agent binaries, so it is not enough for real repos.
-- Provision the marketplace `block-storage` service (broker `blockstoragebroker`, plan `on-demand-10240`, 10 GB, vSphere only) and bind it to sdlc-agent: `cf create-service block-storage on-demand-10240 sdlc-workspace`. The manifest lists it under `services`.
-- `WorkspaceVolume` (`workspace` package) resolves the workspace root in this order:
+| App | Buildpacks | Memory / disk | Services | Instances |
+|---|---|---|---|---|
+| `sdlc-agent` | `java_buildpack_offline` | 1G / 1G | Tanzu AI Models (triage), `sdlc-db` | 1 |
+| `sdlc-coder` | `goose-supply-buildpack`, `java_buildpack_offline` | 4G / 4G | Tanzu AI Models, `sdlc-coder-workspace` | 1 |
+| `sdlc-reviewer` | `codex-supply-buildpack`, `java_buildpack_offline` | 2G / 2G | Tanzu AI Models | 1 |
+| `sdlc-deployer` | `goose-supply-buildpack`, `java_buildpack_offline` | 3G / 4G | Tanzu AI Models, `sdlc-deployer-workspace` | 1 |
+
+- Env:
+  - All: `SPRING_PROFILES_ACTIVE=cloud`, `BROKER_BASE_URL=https://agent-credential-broker.apps.internal:8443`, `OIDC_ISSUER_URI`.
+  - Orchestrator: `OIDC_CLIENT_ID/_SECRET`, `BROKER_PUBLIC_URL`, and the host base URLs (`http://sdlc-<role>.apps.internal:8080`).
+  - Hosts: `SDLC_HOST_ROLE`, `SDLC_ORCHESTRATOR_CLIENT_ID` (the accepted `azp`), and `spring.ai.acp.harness.environment.inherit=false` (the default in the host's `application.yaml`).
+  - Deployer: `SDLC_BITS_BASE_URL=http://sdlc-deployer.apps.internal:8080`.
+- Post-push:
+  - `cf map-route sdlc-<role> apps.internal --hostname sdlc-<role>`, for each host.
+  - `cf add-network-policy sdlc-agent sdlc-<role> --port 8080` (or 61443 with C2C TLS), for each host.
+  - `cf add-network-policy sdlc-agent agent-credential-broker --port 8443`, and the same for each host.
+  - `cf add-network-policy cloud-foundry-mcp-server sdlc-deployer --port 8080`.
+- **Toolchain (to verify):** the coder and deployer build the target repo, so they need a JDK (not just the JRE the Java buildpack provides), plus Maven wrappers and Node. Check with `cf ssh`. If there's no JDK, add a JDK supply buildpack or download one onto the volume at startup.
+- JGit avoids needing a git binary.
+
+**Workspace disk (block storage), coder and deployer hosts:**
+- The coder and the deployer need the most disk: a clone, a build (`target/`, `node_modules/`) and the build-tool caches (`~/.m2`, npm, Gradle). Reviewers only read a clone. The container disk also holds the droplet, the JDK and the agent binary.
+- Provision the marketplace `block-storage` service (broker `blockstoragebroker`, plan `on-demand-10240`, 10 GB, vSphere only) once per host that needs it:
+  - `cf create-service block-storage on-demand-10240 sdlc-coder-workspace`
+  - `cf create-service block-storage on-demand-10240 sdlc-deployer-workspace`
+
+  Each is listed under its app's `services` in the manifest.
+- `WorkspaceVolume` (host `workspace` package) resolves the workspace root in this order:
   1. the `container_dir` of the first `volume_mounts` entry of a bound `block-storage` service in `VCAP_SERVICES`;
   2. `sdlc.workspace.root` (`SDLC_WORKSPACE_ROOT`);
   3. `./runs` locally.
 
-  Under the root: `runs/<runId>/` (the clone) and `cache/` (build-tool caches shared across runs). At startup, `WorkspaceVolume` symlinks the tool caches in `$HOME` (`~/.m2`, `~/.npm`, `~/.gradle`, `~/.cache`) into `cache/`. Agents get only `HOME` plus pass-through env (`EnvironmentSettings` has no way to inject values), so the symlinks reach every build tool without new env vars. Run cleanup removes `runs/<runId>` but keeps `cache/`.
-- `RunCapacity` refuses to start a run when the volume's usable space is below `sdlc.workspace.min-free` (default 2 GB). The UI shows that refusal as a capacity message.
+  Under the root: `runs/<runId>/` (the clone) and `cache/` (build-tool caches shared across runs). At startup, `WorkspaceVolume` symlinks the tool caches in `$HOME` (`~/.m2`, `~/.npm`, `~/.gradle`, `~/.cache`) into `cache/`. Agents get only `HOME` plus pass-through env (`EnvironmentSettings` has no way to inject values), so the symlinks reach every build tool without new env vars. Releasing a run removes `runs/<runId>` but keeps `cache/`.
+- The host's `RunCapacity` refuses a run when the volume's usable space is below `sdlc.workspace.min-free` (default 2 GB). The A2A task fails with a capacity code, and the orchestrator shows it.
 - A mount is fixed when the container starts. Binding a new volume needs a restart, so there is no per-run provisioning; when 10 GB is not enough, move to a larger plan.
-- A block volume is assumed to attach to one container. sdlc-agent therefore runs as 1 instance, which it already needs for its in-process role pools and `RunCapacity`. Push with the default (stop/start) strategy, not `--strategy rolling`.
-- **To verify** (the Broadcom docs cover setup only): the `VCAP_SERVICES` shape and default mount path, any bind parameter for a mount path, file ownership as `vcap`, and whether the volume survives a restage. Probe before step 9: create the instance, bind it, then `cf ssh` and check `df -h`, `ls -ld` and `VCAP_SERVICES`.
+- A block volume is assumed to attach to one container, so the volume-backed hosts run as 1 instance and push with the default (stop/start) strategy, not `--strategy rolling`.
+- **To verify** (the Broadcom docs cover setup only):
+  - the `VCAP_SERVICES` shape and default mount path;
+  - any bind parameter for a mount path;
+  - file ownership as `vcap`;
+  - whether the volume survives a restage;
+  - whether an app with more than one instance gets one volume per instance or is limited to one instance.
+
+  Probe before step 9: create the instance, bind it, then `cf ssh` and check `df -h`, `ls -ld` and `VCAP_SERVICES`.
 
 ### E. UI design proposals (Claude Design)
 
@@ -245,53 +374,93 @@ Before building the Angular UI, generate 3 contrasting proposals for the Run the
 
 All three use the same mock run data and avatar placeholders. The user picks one, and its tokens and layout drive the Angular build. Note: the `claude_design` MCP server failed to connect this session (403). Run `/design-login` before this step.
 
+### F. Upstream: `Agent` ↔ A2A bridge for Spring AI Agent
+
+- Spring AI Agent 0.8.0 has no remote-agent support. The `spring-ai-agent` and `spring-ai-graph` jars contain no A2A, remote or HTTP client classes.
+- The bridge's mapping is defined entirely by Spring AI Agent concepts (`AgentRun` events, `ResumeState`, interrupts, sessions). It is not ACP-specific, and it would serve a `ChatClientAgent` or a `GraphAgent` the same way.
+- Its natural home is Spring AI Agent, e.g. a `spring-ai-agent-a2a` module. The alternative is `spring-ai-a2a`, which today is `ChatClient`-centric and server-only. That choice is for the maintainers.
+- Path:
+  1. Build it as `a2a-agent-bridge` here.
+  2. Prove it end to end with the hosts.
+  3. Propose it upstream with sdlc-agent as the reference user.
+
+  The pipeline is not blocked on upstream review.
+
+### G. `../acp-spring`: `AcpHarnessAgentEvent` codec
+
+- A versioned JSON encoding of `AcpHarnessAgentEvent` (tool call pending/running/finished, plan entries, usage, text) in the agent module.
+- It implements the bridge's `EventCodec` SPI. Until F lands, the agent module only ships a plain encoder/decoder, and the SPI adapter lives in `sdlc-host`.
+- Built in sdlc-host first (3d), then PR'd to acp-spring.
+
+### H. `../agent-credential-broker`: hardening (not blocking)
+
+- **Subject-token audience:** today `SubjectTokenValidator` accepts any valid Keycloak user JWT, from any client. Accept only the clients listed for an agent (here: the orchestrator's `azp`).
+- **Per-agent system policy:** e.g. `sdlc-reviewer` may get only `github`, and only `sdlc-deployer` gets `cloud-foundry`. This moves least privilege from each host's configuration into the broker.
+
 ## Build order
 
 1. ✅ Verify upstream (2026-12-03):
    - `./mvnw install -DskipTests` in acp-spring at HEAD `1ab688a` succeeded.
    - `CheckpointFeature` exists in `spring-ai-agent-checkpoint:0.8.0` on Maven Central.
 2. ✅ A. Environment control in acp-spring (2026-12-03): PR https://github.com/spring-ai-community/spring-ai-acp-harness-client/pull/50 squash-merged to `main` as `4b73a7a` after CI passed.
-3. Scaffold the `sdlc-agent` backend: identity, broker, workspace, role pools, pipeline graph, run events, SSE. Each slice ends with a green `./mvnw verify` and one commit.
-   - ✅ 3a. Skeleton (2026-12-03):
+3. Scaffold the backend: bridge, host, orchestrator. Each slice ends with a green `./mvnw verify` and one commit.
+   - ✅ 3a. Skeleton (2026-12-03, `e998fc2`, single module; split in 3b):
      - pom: Boot 4.2.0, Spring AI 2.1.0, acp-spring 0.9.0-SNAPSHOT, spring-ai-agent 0.8.0 plus the checkpoint module, JGit, Flyway, Postgres.
      - acp-spring's `AcpAutoConfiguration` is excluded. The app declares its own runtime beans and binds `AcpProperties` as the template for the role settings.
      - `application.yaml` with a `cloud` profile.
      - Flyway V1: runs, run_events, checkpoints.
      - A context-load test. It runs on H2 in PostgreSQL mode, because Docker isn't running locally; switch to Testcontainers when it is.
-   - 3b. `identity`:
-     - Port `SecurityConfig` and the broker client.
-     - `DelegationTokens` keyed by (principal, role); `RoleDelegations`.
-     - Missing-grant detection; `/auth/status`.
-   - 3c. `workspace` + `ticket`:
-     - `WorkspaceVolume` (block storage);
-     - `RunWorkspace` on JGit;
-     - the GitHub REST client: issues and PRs, as the user.
-   - 3d. `agents`:
-     - `AgentRole`, `RolePools`, and the agent builders with `PRINCIPAL` set;
-     - `agents/*.md`;
-     - **pulled forward from step 4:** a `ScriptedAcpAgent` wire test showing the coder's NAMED session is reused across graph-cycle iterations.
-   - 3e. `pipeline` + `deploy`: records, `PipelineGraph`, `PipelineRunner`, `RunCapacity`, `JdbcCheckpointStore`, `BitsController`.
-   - 3f. `run`: `RunEventMapper` and the alerts, `RunRepository`, the SSE stream, `RunController`.
-4. Wire tests with `ScriptedAcpAgent`. Cover:
+   - 3b. Research and restructure:
+     - Read `spring-ai-a2a`, `spring-ai-agent-utils-a2a` and the a2a-java SDK they use (version, spec level). Record here what is reused and what the bridge builds.
+     - Check how a custom `Agent` emits events and supports resume in 0.8.0 (how `AcpHarnessAgent` does it).
+     - Split the repo into `a2a-agent-bridge`, `sdlc-host` and `sdlc-orchestrator`, moving 3a's code.
+   - 3c. `a2a-agent-bridge`:
+     - `RemoteA2aAgent` and `AgentA2aExecutor`;
+     - typed input and output; the `EventCodec` SPI; `contextId` sessions; cancel; bearer forwarding.
+     - Tests run an in-process A2A server against the client.
+   - 3d. `sdlc-host`:
+     - identity (resource server, broker client, `RunDelegations`);
+     - `WorkspaceVolume` and `RunWorkspace`;
+     - `RolePools` and the role agents with `PRINCIPAL`; `agents/*.md`;
+     - the `AcpHarnessAgentEvent` codec (G, local first);
+     - coder commit and push;
+     - deployer `ArtifactBuilder`, `BitsController` and `Teardown`;
+     - **first:** a `ScriptedAcpAgent` wire test, through the bridge, showing the coder's NAMED session is reused across turns with the same `contextId`.
+   - 3e. Orchestrator identity and GitHub:
+     - `oauth2Login`, `UserTokens` and token forwarding;
+     - the broker client and grant pre-flight;
+     - the GitHub client (issues, compare, PR).
+   - 3f. Orchestrator pipeline: records and the shared `contract`, `PipelineGraph` with remote nodes, `PipelineRunner`, `JdbcCheckpointStore`, instance pinning.
+   - 3g. Orchestrator `run`: `RunEventMapper` and the alerts, `RunRepository`, the SSE stream, `RunController`.
+4. Wire tests across the bridge, with `ScriptedAcpAgent` in in-process hosts. Cover:
    - the full graph including the review cycle (coder session reused, only findings sent);
-   - parallel reviewers in separate sessions;
+   - parallel reviewers in separate contexts;
    - interrupt/resume of approve;
-   - the principal on every turn;
-   - per-role MCP servers.
-5. C. cloud-foundry-mcp `pushApplicationFromSource`, and B. the broker target.
+   - the principal on every turn, from the forwarded bearer;
+   - per-role MCP servers;
+   - a host rejecting a token with the wrong `azp`.
+5. C. cloud-foundry-mcp `pushApplicationFromSource` (done) and its vars follow-up for `sdlc-deployer`; B. the broker target (done).
 6. Media scripts, then generate avatars and voice lines.
 7. E. Design proposals, then the user's choice.
 8. Angular UI per the chosen design.
-9. Deploy all three apps to CF, then an end-to-end run.
+9. Probe block storage, the JDK toolchain and C2C TLS. Then deploy the four apps (the broker and cloud-foundry-mcp are already up), and do an end-to-end run.
+10. Upstream: G (acp-spring PR), then F (proposal to Spring AI Agent). H when convenient.
 
 ## Verification
 
 - **acp-spring:** `./mvnw -pl spring-ai-acp-harness-client test` plus the new env test. `./mvnw spring-javaformat:apply` is clean.
-- **sdlc-agent unit and wire tests:** `./mvnw test`. The graph tests use `ScriptedAcpAgent` and assert the exact prompts per turn, the cycle bound (max 3), resume after interrupt, and `PRINCIPAL` on parallel branches.
-- **Live local run** (opt-in): run against a scratch GitHub repo with goose + codex installed locally and broker/Keycloak URLs. Confirm that:
+- **sdlc-agent unit and wire tests:** `./mvnw test` at the root.
+  - Bridge tests: an in-process A2A server and client.
+  - Graph tests: `ScriptedAcpAgent` behind in-process hosts. They assert the exact prompts per turn, the cycle bound (max 3), resume after interrupt, and `PRINCIPAL` on parallel branches.
+- **Live local run** (opt-in): the orchestrator and three hosts on different ports, against a scratch GitHub repo, with goose + codex installed locally and broker/Keycloak URLs. Confirm that:
   - the PR is opened by the user's account;
   - the agents' env lacks `OIDC_CLIENT_SECRET` (verified by a debug prompt `env | sort` in a test-only run);
   - the review loop fires on a seeded flaw.
 - **cloud-foundry-mcp:** unit tests for the guardrails (rejected host, space and name prefix). A manual push of a sample Spring Boot repo zip via the MCP inspector with a user token.
 - **UI:** Playwright CLI session (`playwright-cli -s=sdlc-ui open http://localhost:8080 --headed --persistent --browser=chrome`). Log in, start a run from an issue, watch the stage animations and voice alerts (with mute), open the deployed dev URL, and approve. Then confirm the PR link.
-- **CF end-to-end:** `cf push` all three apps and run the same scenario. Check in `cf logs` that each MCP call reaches cloud-foundry-mcp with the user's token, and that the dev app lands in the allowed space and is deleted on cleanup.
+- **CF end-to-end:** `cf push` the four apps and run the same scenario. Check that:
+  - each host's broker exchange shows its own `agent` identity;
+  - each MCP call reaches cloud-foundry-mcp with the user's token;
+  - a host rejects a direct call without the orchestrator's token;
+  - the dev app lands in the allowed space and is deleted on cleanup.
+  - On `sdlc-coder`, `cat /proc/*/environ` from an agent turn shows nothing of the orchestrator's.
