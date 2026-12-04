@@ -337,7 +337,20 @@ Original scope:
   - `cf add-network-policy sdlc-agent sdlc-<role> --port 8080` (or 61443 with C2C TLS), for each host.
   - `cf add-network-policy sdlc-agent agent-credential-broker --port 8443`, and the same for each host.
   - `cf add-network-policy cloud-foundry-mcp-server sdlc-deployer --port 8080`.
-- **Toolchain (to verify):** the coder and deployer build the target repo, so they need a JDK (not just the JRE the Java buildpack provides), plus Maven wrappers and Node. Check with `cf ssh`. If there's no JDK, add a JDK supply buildpack or download one onto the volume at startup.
+- **Toolchain, verified 2026-12-03.** `cf ssh` is not available, so this was checked with one-off `cf run-task` probes on the stopped `spring-ai-acp-chat` droplet (goose-supply + `java_buildpack_offline` v5.3.0, cflinuxfs4).
+  - **No JDK.** `.java-buildpack/open_jdk_jre` is BellSoft Liberica **21.0.13 JRE**: no `javac` or `jar`, no `jmods`, no `jdk.compiler` module. It isn't on `PATH` either; the start command calls it by path.
+  - **Missing:** `mvn`, `gradle`, `node`, `npm`, `python3`. Repos bring `mvnw`/`gradlew`, which only need a JDK.
+  - **Present:** `git`, `curl`, `wget`, `unzip`, `tar`, `gcc`, `make` (Ubuntu 22.04). The goose-supply deps add `goose` and `jq`.
+  - **Runtime egress is open:** Maven Central, `services.gradle.org`, the npm registry, GitHub, Adoptium, BellSoft and `nodejs.org` all answer within about 1 s. Builds can resolve dependencies at run time, and a JDK can be downloaded at run time.
+  - The foundation now has `java_buildpack_offline` v5.5.0. The probe ran on a v5.3.0 droplet, but the JRE-only layout is the buildpack's design, not a version difference.
+  - **Decision pending:** how the coder and deployer get a JDK (and Node):
+    1. **Host-provisioned, per run.** At clone time, the host reads the Java version the repo asks for (`maven.compiler.release`/`java.version`, a Gradle toolchain, `.java-version`, `.sdkmanrc`; default 21). It installs that JDK into `cache/jdks/<major>` on the volume, from Adoptium with SHA-256 verification. The run's agent gets `JAVA_HOME` and `PATH` for it. Node works the same way (`.nvmrc` or `engines`, default LTS).
+       - The agent can only get those values if acp-spring can inject them. `EnvironmentSettings` has only inherit and pass-through, so this needs a small acp-spring addition: explicit values, applied to stdio, the supervisor and terminals.
+       - With it, the cache-directory symlinks become plain env vars too.
+    2. **A `jdk-supply-buildpack`**, in the pattern of goose/codex-supply. It installs fixed JDKs at staging, and `profile.d` sets `JAVA_HOME` and `PATH`, which agents already receive (`PATH` is in the baseline; `JAVA_HOME` via pass-through). Add `nodejs_buildpack` as a supply buildpack for Node.
+       - Deterministic, with no download at run time.
+       - Versions are fixed until the next restage, and the repo's own version is not honoured unless several JDKs are shipped.
+    3. **Let the agent install what it needs** through its shell. The least work, but nondeterministic and repeated in every run. Not recommended.
 - JGit avoids needing a git binary.
 
 **Workspace disk (block storage), coder and deployer hosts:**
