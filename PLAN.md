@@ -811,11 +811,9 @@ All three use the same mock run data and the cast's real avatars. The user picks
    - ✅ **The test target** (2026-12-04): https://github.com/cpage-pivotal/santas-workshop (public, `main`), local at `~/Projects/goose/santas-workshop`.
      - Spring Boot 4.2, Java 21, Thymeleaf, Spring Data JDBC, H2 in memory seeded from `data.sql`. No bound services, so the deployer can push it as-is. `./mvnw verify` green (11 tests). It follows the org standards, so findings come from the change, not from the seed.
      - Features `children`, `toys`, `wishes`, `home`; an `AGENTS.md` for the coder (build, layout, conventions).
-     - Eight open issues, labelled `small`/`medium`/`large`, written as a product owner would. The README's test catalog says what each exercises; the issues don't, so the coder isn't told:
-       - #1 countdown (happy path, fixed clock), #2 a seeded case-sensitive sort bug (`ORDER BY name` in H2), #3 search (SQL from user input);
-       - #4 out-of-stock wishes (across features), #5 a JSON feed (web-layer types, personal data), #6 state-changing form without auth (likely a review loop), #7 CSV export (formula injection);
-       - #8 PostgreSQL (the "not deployable" path; one to reject or request changes on).
-     - To retry an issue: close the PR and delete `sdlc/<runId>`.
+     - Eight open issues, labelled `small`/`medium`/`large`, written as a product owner would.
+     - **What each issue tests is in `tools/test-target/README.md`, not in the target repo**: the coder reads its whole clone (README, `AGENTS.md`, history). It was first in the repo's README; it moved out before any run, and the repo's one commit was amended and force-pushed so its history doesn't carry it either.
+     - **Reset and mirror:** `tools/test-target/test-target.sh reset [OWNER/REPO] [--dry-run]` closes the pipeline's open PRs, deletes `sdlc/*` branches, force-pushes `main` to the baseline and reopens/rewrites the eight issues by title (numbers kept). `mirror OWNER/REPO [--private]` makes a new repo in the baseline state, issues numbered #1–#8. The baseline is in sdlc-agent (`santas-workshop.bundle`, tag `baseline` = `17d0259`, and `issues/*.md`), so neither needs the original repo. Tested on a scratch mirror: drift (main moved, `sdlc/` branches, an open PR, a closed and an edited issue, an extra issue) is undone, and a second reset changes nothing.
    - ✅ **The orchestrator's Keycloak client** (2026-12-04): `sdlc-agent` in realm `kuhn-labs` on `kuhn-labs-keycloak` (org `kuhn-labs`, space `auth`), created through the admin API.
      - It is confidential, with the standard flow only (no direct grants or service account) and PKCE S256.
      - Redirect URIs: `https://sdlc-agent.apps.tas-ndc.kuhn-labs.com/login/oauth2/code/sso`, plus `http://localhost:8080/...` for a live local run. Post-logout redirects go to both roots.
