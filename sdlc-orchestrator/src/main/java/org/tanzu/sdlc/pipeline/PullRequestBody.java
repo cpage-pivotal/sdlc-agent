@@ -61,7 +61,7 @@ final class PullRequestBody {
 		int rounds = change.round().iteration();
 		body.append((rounds == 0) ? "no rounds of changes" : rounds + ((rounds == 1) ? " round" : " rounds") + " of changes")
 			.append("\n");
-		body.append("- Agents: sdlc-coder (goose), sdlc-reviewer (codex, read-only: security and standards), ")
+		body.append("- Agents: sdlc-coder (goose), sdlc-reviewer (goose, read-only: security and standards), ")
 			.append("sdlc-deployer (goose)\n");
 		String comment = decided.decision().comment();
 		if (comment != null) {

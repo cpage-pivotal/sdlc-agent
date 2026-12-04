@@ -141,11 +141,6 @@
             </dependency>
             <dependency>
                 <groupId>org.springaicommunity</groupId>
-                <artifactId>spring-ai-acp-harness-client-boot-starter-codex</artifactId>
-                <version>${spring-ai-acp-harness-client.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.springaicommunity</groupId>
                 <artifactId>spring-ai-acp-harness-client-agent</artifactId>
                 <version>${spring-ai-acp-harness-client.version}</version>
             </dependency>

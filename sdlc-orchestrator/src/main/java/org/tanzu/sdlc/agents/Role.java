@@ -8,7 +8,7 @@ public enum Role {
 	/** goose: implements the plan on the run's branch, commits and pushes. */
 	CODER("sdlc-coder"),
 
-	/** codex, read-only: the security and the standards reviews. */
+	/** goose, read-only: the security and the standards reviews. */
 	REVIEWER("sdlc-reviewer"),
 
 	/** goose: builds and pushes a dev deployment of the change. */

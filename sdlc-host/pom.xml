@@ -48,17 +48,12 @@
         </dependency>
 
         <!--
-          The ACP agents. Both runtimes are on the classpath at once: the coder and the deployer are goose,
-          the reviewers are codex. Nothing uses the starters' single auto-configured client
+          The ACP agents. Every role runs goose (the reviewers read-only). Nothing uses the starters' single auto-configured client
           (AcpAutoConfiguration is excluded in application.yaml); the host builds one pool per run.
         -->
         <dependency>
             <groupId>org.springaicommunity</groupId>
             <artifactId>spring-ai-acp-harness-client-boot-starter-goose</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springaicommunity</groupId>
-            <artifactId>spring-ai-acp-harness-client-boot-starter-codex</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springaicommunity</groupId>

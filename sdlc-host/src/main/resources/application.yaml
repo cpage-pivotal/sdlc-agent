@@ -32,7 +32,7 @@ spring:
           inherit: false
 
         # ACP client terminals would get the narrowed JVM environment, not the run's env block. Off, goose
-        # and codex run commands in their own processes, which carry it.
+        # runs commands in its own processes, which carry it.
         terminal:
           enabled: false
 

@@ -24,9 +24,9 @@ class SdlcHostApplicationTests {
 	ApplicationContext context;
 
 	@Test
-	void declaresBothRuntimesAndNoApplicationWideClient() {
+	void declaresGooseAndNoApplicationWideClient() {
 		Map<String, AcpHarnessRuntime> runtimes = context.getBeansOfType(AcpHarnessRuntime.class);
-		assertThat(runtimes.values()).extracting(AcpHarnessRuntime::id).containsExactlyInAnyOrder("goose", "codex");
+		assertThat(runtimes.values()).extracting(AcpHarnessRuntime::id).containsExactly("goose");
 		assertThat(context.getBeanNamesForType(AcpHarnessClient.class)).isEmpty();
 	}
 

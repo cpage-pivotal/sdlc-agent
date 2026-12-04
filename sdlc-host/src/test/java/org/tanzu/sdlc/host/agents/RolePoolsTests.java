@@ -22,10 +22,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
- * A reviewer's run settings: codex, in plan mode, every permission denied, the run's
+ * A reviewer's run settings: goose, in smart_approve, every permission denied, the run's
  * toolchain in its environment block, and the reviewer's skills.
  */
-@SpringBootTest(properties = { "sdlc.host.role=reviewer", "spring.ai.acp.harness.runtimes.codex.env.LANG=C.UTF-8",
+@SpringBootTest(properties = { "sdlc.host.role=reviewer", "spring.ai.acp.harness.runtimes.goose.env.LANG=C.UTF-8",
 		"sdlc.workspace.root=${java.io.tmpdir}/sdlc-host-role-pools",
 		"sdlc.skills.repository=https://github.com/acme/sdlc-standards" })
 class RolePoolsTests {
@@ -42,10 +42,10 @@ class RolePoolsTests {
 				new RunEnvironment(Map.of("JAVA_HOME", "/cache/jdks/21")), McpCredentialsProvider.none(),
 				Duration.ofHours(12));
 
-		assertThat(settings.runtime()).isEqualTo("codex");
+		assertThat(settings.runtime()).isEqualTo("goose");
 		assertThat(settings.workspace()).isEqualTo(this.run.toAbsolutePath());
 		assertThat(settings.runtimeHome()).isEqualTo(this.run.resolve("home"));
-		assertThat(settings.mode()).isEqualTo("plan");
+		assertThat(settings.mode()).isEqualTo("smart_approve");
 		List<AcpSchema.PermissionOption> options = List.of(
 				new AcpSchema.PermissionOption("allow", "Allow", AcpSchema.PermissionOptionKind.ALLOW_ONCE),
 				new AcpSchema.PermissionOption("reject", "Reject", AcpSchema.PermissionOptionKind.REJECT_ONCE));

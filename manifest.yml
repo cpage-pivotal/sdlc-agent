@@ -14,7 +14,8 @@
 # (cf has no manifest key for them). See deploy/network-policies.sh.
 #
 # Models: each app names its own from the sdlc-models catalog. ACP_MODEL is the hosts' agent model (the
-# reviewer's security and standards agents share it); SPRING_AI_OPENAI_CHAT_MODEL is triage's.
+# reviewer's security and standards agents share it); SPRING_AI_OPENAI_CHAT_MODEL is triage's. The reviewer
+# runs a different model from the coder's on purpose.
 # Without one, triage takes the catalog's first CHAT model and a host its first TOOLS model.
 
 applications:
@@ -79,10 +80,11 @@ applications:
   - name: sdlc-reviewer
     path: sdlc-host/target/sdlc-host-0.1.0-SNAPSHOT-exec.jar
     memory: 2G
-    disk_quota: 2G
+    # A clone per run on container disk, after the droplet and goose (about 750 MB): room for min-free (2 GB)
+    disk_quota: 4G
     instances: 1
     buildpacks:
-      - https://github.com/cpage-pivotal/codex-supply-buildpack
+      - https://github.com/cpage-pivotal/goose-supply-buildpack
       - java_buildpack_offline
     health-check-type: http
     health-check-http-endpoint: /actuator/health
@@ -100,7 +102,10 @@ applications:
       # Only tokens issued to the orchestrator (azp) are accepted
       SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
       SDLC_HOST_ROLE: reviewer
-      ACP_MODEL: google/gemma-4-31B-it-qat-w4a16-ct
+      # A different model from the coder's, so the review brings another perspective
+      ACP_MODEL: Qwen/Qwen3.8-27B-FP8
+      # Each permission goose asks for, and the answer (always deny): what the read-only reviewer tried
+      SPRING_APPLICATION_JSON: '{"logging":{"level":{"org.springaicommunity.acp.harness.client.AcpHarnessClientFactory":"DEBUG"}}}'
 
   - name: sdlc-deployer
     path: sdlc-host/target/sdlc-host-0.1.0-SNAPSHOT-exec.jar

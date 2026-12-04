@@ -21,7 +21,7 @@ import org.springframework.ai.agent.ExecutionContext;
 import org.springframework.core.ParameterizedTypeReference;
 
 /**
- * A reviewer: one codex turn, in plan mode with every permission denied, on a commit of
+ * A reviewer: one goose turn, in smart_approve with every permission denied, on a commit of
  * the run's branch. The request's kind picks the reviewer, each its own agent with its
  * own session: the security and the standards reviews of a commit run at once, as two
  * tasks of the run, on one clone. Both apply the organization's skills, and the report

@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
  *
  * <p>
  * The same codebase runs as three Cloud Foundry apps, {@code sdlc-coder} (goose),
- * {@code sdlc-reviewer} (codex, plan mode) and {@code sdlc-deployer} (goose), so that an
+ * {@code sdlc-reviewer} (goose, read-only) and {@code sdlc-deployer} (goose), so that an
  * agent's shell can reach only its own host: no OIDC client secret, no database, and only
  * its role's systems. Every turn runs as the user whose token the orchestrator forwarded.
  */
