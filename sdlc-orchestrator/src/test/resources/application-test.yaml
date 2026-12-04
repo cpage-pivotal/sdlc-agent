@@ -4,3 +4,8 @@ spring:
     url: jdbc:h2:mem:sdlc;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     username: sa
     password: ""
+
+sdlc:
+  triage:
+    # Tests never call a model, even with OPENAI_API_KEY set in the environment
+    use-model: false

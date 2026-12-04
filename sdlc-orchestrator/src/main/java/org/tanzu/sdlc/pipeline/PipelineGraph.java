@@ -80,6 +80,15 @@ public class PipelineGraph {
 
 	public static final String CLEANUP = "cleanup";
 
+	/** The coder's subagent, under {@value #IMPLEMENT}: its events' paths start {@code coder/}. */
+	public static final String CODER = "coder";
+
+	/** A reviewer's subagent, under a branch of {@value #REVIEWS}: {@code reviews[security]/reviewer/}. */
+	public static final String REVIEWER = "reviewer";
+
+	/** The deployer's subagent, under {@value #DEPLOY}: its events' paths start {@code deployer/}. */
+	public static final String DEPLOYER = "deployer";
+
 	/** The name of a review's branch of {@value #REVIEWS}: {@code security}, {@code standards}. */
 	public static String reviewBranch(ReviewKind kind) {
 		return kind.name().toLowerCase(Locale.ROOT);
@@ -205,7 +214,7 @@ public class PipelineGraph {
 		}
 
 		Change implement(Round round, ExecutionContext context) {
-			ChangeSummary summary = call(this.agents.coder(), round.request(), context, "coder");
+			ChangeSummary summary = call(this.agents.coder(), round.request(), context, CODER);
 			return new Change(round, summary);
 		}
 
@@ -214,7 +223,7 @@ public class PipelineGraph {
 				.inputType(Change.class)
 				.outputType(Review.class)
 				.action((Change change, ExecutionContext context) -> new Review(change,
-						call(this.agents.reviewer(), change.reviewRequest(kind), context, "reviewer")))
+						call(this.agents.reviewer(), change.reviewRequest(kind), context, REVIEWER)))
 				.build();
 		}
 
@@ -236,7 +245,7 @@ public class PipelineGraph {
 			Change change = reviewed.change();
 			DeployRequest request = new DeployRequest(change.plan().repo(), change.summary().headSha());
 			try {
-				DeployResult result = call(this.agents.deployer(), request, context, "deployer");
+				DeployResult result = call(this.agents.deployer(), request, context, DEPLOYER);
 				return new Candidate(reviewed, result, null);
 			}
 			catch (RuntimeException ex) {

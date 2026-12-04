@@ -12,15 +12,15 @@ import org.springframework.ai.agent.InteractionRequiredException;
  * Why a run, or one of its stages, failed, in the terms the UI acts on: a host's reason
  * (e.g. {@code capacity}, {@code user_delegation_required}), or the orchestrator's own.
  */
-final class Failures {
+public final class Failures {
 
 	/** A host that took longer than its timeout. */
-	static final String TIMEOUT = "timeout";
+	public static final String TIMEOUT = "timeout";
 
 	private Failures() {
 	}
 
-	static FailureReason reason(Throwable failure) {
+	public static FailureReason reason(Throwable failure) {
 		FailureReason given = FailureReason.from(failure).orElse(null);
 		if (given != null) {
 			return given;
@@ -51,7 +51,7 @@ final class Failures {
 	 * Whether a stage's exception stops the run rather than failing the stage: the run
 	 * was cancelled, or it is waiting for someone.
 	 */
-	static boolean stopsTheRun(Throwable failure) {
+	public static boolean stopsTheRun(Throwable failure) {
 		if (Thread.currentThread().isInterrupted()) {
 			return true;
 		}

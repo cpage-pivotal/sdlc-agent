@@ -485,6 +485,34 @@ Original scope:
   - `TriageTests` (a stub `ChatModel`: the brief, the prompt, blanks; direct triage; free-text titles), `TanzuAiModelsTests`, `PullRequestBodyTests`.
 - Not covered yet (step 4's wire tests): the remote nodes over real A2A (streaming, progress, bearer) against in-process hosts.
 
+**Status (2026-12-04): `run` built in 3g.** As built:
+- `run`:
+  - `Run` (id, owner, repository, branch, ticket, status, stage, iteration, decision, pull request, deploy URL, failure; `title`) and `RunStatus`: `RUNNING`, `AWAITING_APPROVAL`, `SUCCEEDED`, `REJECTED`, `FAILED`, `CANCELLED`, and **`DISCARDED`** (new: a failed, cancelled or waiting run its owner ended for good). `QUEUED` is not used: a run is `RUNNING` from the moment it is recorded.
+  - **V2 migration:** `runs.failure` (the `FailureReason` as JSON) and `runs.approval` (the last `ApprovalPacket`), so the runs list and the approval panel need no replay and no checkpoint.
+  - `RunActivity`, the UI's events (sealed, one record each): `status`, `stage.started` / `stage.completed` / `stage.failed` (stage = the pipeline node; the reviews are the `reviews` stage with actor `security` or `standards`), `decision`, `text` (with `reasoning`), `tool-call` (`pending` = announced or waiting for permission, `in_progress` = acting, then `completed`/`failed`; updates carry the id and status only), `plan`, `usage`, `alert`. `Actor`: `triage`, `coder`, `security`, `standards`, `deployer`, `approver`, `pipeline`.
+  - `RunEventMapper` (stateless): node events of the pipeline and of the review branches → stage events; triage's model deltas → text; a host's `A2ATaskUpdateEvent` progress → text, tool calls, plan, usage. The actor comes from the path: `triage/`, `coder/`, `reviews[security]/reviewer/`, `reviews[standards]/reviewer/`, `deployer/` (verified by a probe of the real graph). An interrupt or a cancel is not a stage failure.
+  - **Change: the host's ACP events are read from their wire format** (v1 of `AcpHarnessEventCodec`, the `acp.*` types), not decoded back into `AcpHarnessAgentEvent`: the orchestrator has no ACP classes, by design (a test asserts it). A version 2 of the codec needs the mapper updated with it.
+  - Alerts, each with its actor (whose voice line plays) and `details`: `started` (triage, on the triage node), `finding_raised` / `all_clear` (per reviewer: blocking findings or not, with counts and rule IDs), `fix_applied` (coder, any turn after the first), `deploy_succeeded` / `deploy_skipped` (deployer; skipped also when the deployer failed, with its code), `pr_opened`, `awaiting_approval` and `failed` (actor `pipeline`, or for `failed` the actor of the stage that failed). **Step 6's roster needs a `pipeline` voice (a narrator)** for the run-level alerts.
+  - `RunRepository` (`JdbcClient`, plain Jackson): the record, with targeted updates (stage, deploy URL, status and failure, awaiting approval, decided, completed, restore), the approval packet, and the event log (`append`, `events(after)`, `lastSeq`).
+  - `RunEvents`: stores each activity in the run's log, in order, then hands it to the run's subscribers. Consecutive text of one actor is merged and written once it stops for `sdlc.runs.text-flush` (250 ms, a sweeper) or anything else is published. Subscribing replays the log after the client's place, under the run's lock, so there is no gap and no repeat. A final status ends the subscribers.
+  - `RunTracker`, the `PipelineListener`: records the stage (top-level `NodeStartedEvent`), the deploy URL, and how the run ended (`RunEnd` → status, packet, PR, failure), and publishes the mapped events and a `status` at every end.
+  - `Runs`, the service behind the API. **Only the owner sees or acts on a run; anyone else gets 404 `run_not_found`** (as the hosts answer "task not found"). The record says `RUNNING` before the runner starts (the runner's thread records from its first event on); if the runner refuses, the record is restored.
+    - start: `NewRun{repository, baseBranch?, issue? | text?}`; grant pre-flight (`GrantCheck`); with a broker, the user must be able to push (403 `push_required`); the issue is read as the user;
+    - decide: only while `AWAITING_APPROVAL` (409 `not_awaiting_approval`); logs a `decision` event; resumes;
+    - cancel (409 `not_running`), retry (failed or cancelled, grant pre-flight again; 409 `not_retryable`), discard (failed, cancelled or waiting; hosts release, checkpoint deleted; 409 `not_discardable`);
+    - approval (`ApprovalView`: the packet, `unresolved`, the blocking findings, the standards' versions) and diff (GitHub compare of the base and, while waiting, the commit up for approval).
+    - **At startup, runs recorded as `RUNNING` fail as `interrupted`**, to be retried from their checkpoint (an `ApplicationRunner`).
+  - `RunController`: `POST /api/runs` (201, `Location`), `GET /api/runs` (the user's, newest first, `sdlc.runs.list-limit` 50), `GET /api/runs/{id}`, `/approval`, `/diff`, `POST /api/runs/{id}/decision` (`{kind: APPROVED | CHANGES_REQUESTED | REJECTED, comment?}`, one endpoint for the three), `/cancel`, `/retry`, `DELETE /api/runs/{id}`. `RunErrors`: `RunRequestException` (status + `code`), `run_active` (409), `invalid_request` (400); identity and GitHub problems keep their own advice.
+  - `RunStreamController`: `GET /api/runs/{id}/events`, SSE (`X-Accel-Buffering: no`). Each event's id is its place in the log; its data is `{seq, type, at, data}` on the default event, so one `onmessage` sees everything in order. It starts after `Last-Event-ID` (what `EventSource` sends when it reconnects) or `?after=`. Each client has its own queue and virtual-thread writer, so a slow client never holds the run up; one more than `sdlc.runs.stream-buffer` (10,000) behind is ended and replays when it reconnects. A comment every `keep-alive` (15 s). A client that goes away stops only its stream. The stream stays open while the run can go on (waiting, failed and cancelled runs can be resumed or retried) and ends with a final status: **the UI closes its `EventSource` on a final status**, or it would reconnect.
+- `pipeline` touch-ups: `Failures` is public (the mapper and `Runs` classify failures the same way); `PipelineGraph.CODER`/`REVIEWER`/`DEPLOYER` name the subagents (the paths the mapper reads); the runner takes a `RunAgents.Factory`, so a test can replace the hosts.
+- **Assumes one orchestrator instance:** a run's log sequence, its subscribers and the executing runs are in memory (the CF app runs 1 instance).
+- Tests (97 in the orchestrator, 26 new):
+  - `RunEventMapperTests`: stages and their rounds, triage's alert, the first change vs a fix, findings raised vs all clear (counts, rules), the deployment up / skipped / failed, the PR announced once, a stage's failure reason vs an interrupt, triage's text, a host's progress (text, tool call started then updated, plan, usage; mode ignored) by actor, a status message that isn't progress, the run's end, actors by path.
+  - `RunEventsTests` (H2): the record and the approval packet round trip, the log in order and its envelope, text merged until something else, text written once it stops, replay then live then unsubscribe, the sequence going on after a restart, a final status ending subscribers.
+  - `RunApiTests` (MockMvc over the real runner, graph and database; `ScriptedHosts` through a `@TestBean RunAgents.Factory`, GitHub and the grant check mocked): an issue to a pull request (approval view, the stream joined late then live, `Last-Event-ID` replay, the PR as the user, the hosts released, no second decision); free text on another base branch, changes requested then rejected; cancel, retry from the checkpoint, discard; a host's failure code; another user gets 404 and no session 401; grants, push rights, one ticket, CSRF; a run cut off by a restart fails as `interrupted`.
+- Found along the way:
+  - `OPENAI_API_KEY` in the developer's environment made the test contexts triage with the real model (slow, and a network call per run). `application-test.yaml` now sets `sdlc.triage.use-model: false`.
+
 Planned:
 - `identity`:
   - `SecurityConfig` (`oauth2Login`);
@@ -500,16 +528,7 @@ Planned:
   - the `PipelineGraph` factory;
   - `PipelineRunner` (starts, resumes and cancels runs);
   - `JdbcCheckpointStore`.
-- `run`:
-  - `RunEventMapper` maps `AgentRun#events()` to UI events:
-    - `NodeEvent` → stage enter/exit;
-    - `ModelFrameEvent` → text deltas;
-    - `A2AClientEvent.A2ATaskUpdateEvent` status messages from a host, decoded by the `EventCodec` back into `AcpHarnessAgentEvent` → tool/plan/usage. Since acp-spring #51 (`e8c2908`), `ToolCallStarted.status()` tells a `PENDING` call (announced, maybe awaiting permission) from one that is running, so the UI can show "waiting" and "acting" separately;
-    - `RunInterruptedEvent` → awaiting approval.
-  - It derives semantic **alerts** (`started`, `finding_raised`, `all_clear`, `fix_applied`, `deploy_succeeded`, `deploy_skipped`, `awaiting_approval`, `pr_opened`, `failed`).
-  - `RunRepository` (Postgres: runs and an event log for replay and late join).
-  - `RunStreamController` provides SSE, reusing `SseTurn` techniques: `X-Accel-Buffering: no`, text batching, and dispose-on-disconnect, which here does not cancel the run.
-  - `RunController` covers start, approve, request changes, reject and cancel.
+- `run`: built in 3g (status above).
 - `ui`: SPA forwarding.
 
 **Frontend** (`sdlc-orchestrator/src/main/frontend`, Angular 21, zoneless `provideZonelessChangeDetection()`, signals, `@if`/`@for`, Material 3 tokens):
@@ -684,7 +703,8 @@ All three use the same mock run data and avatar placeholders. The user picks one
    - ✅ 3f. Orchestrator pipeline (2026-12-04; as built under D, `sdlc-orchestrator`). `./mvnw verify` green: 71 orchestrator tests (28 new), plus the bridge's 21, the host's 77, the contract's 6 and the broker client's 8. Scope was:
      - the remaining records (orchestrator-side, in `pipeline`), triage and the Tanzu AI Models mapping;
      - `PipelineGraph` with per-run `A2ARemoteAgent` nodes (`agents.RemoteRoles`), `PipelineRunner`, `JdbcCheckpointStore`, instance pinning.
-   - 3g. Orchestrator `run`: `RunEventMapper` and the alerts, `RunRepository`, the SSE stream, `RunController`.
+   - ✅ 3g. Orchestrator `run` (2026-12-04; as built under D, `sdlc-orchestrator`). `./mvnw verify` green: 97 orchestrator tests (26 new), plus the bridge's 21, the host's 77, the contract's 6 and the broker client's 8. Scope was:
+     - `RunEventMapper` and the alerts, `RunRepository` (and the V2 migration), `RunEvents`, the SSE stream, `RunController`.
 4. Wire tests across the bridge, with `ScriptedAcpAgent` in in-process hosts. Cover:
    - the full graph including the review cycle (coder session reused, only findings sent);
    - parallel reviewers in separate contexts;

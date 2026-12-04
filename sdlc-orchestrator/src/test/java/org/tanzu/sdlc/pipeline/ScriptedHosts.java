@@ -20,30 +20,30 @@ import org.springframework.ai.agent.Agent;
  * The three hosts of a run, in process: by default the coder pushes commit
  * {@code sha<n>} on its n-th turn, the reviewers find nothing, and the deployer deploys.
  */
-final class ScriptedHosts implements RunAgents {
+public final class ScriptedHosts implements RunAgents {
 
-	static final SkillVersion STANDARDS = new SkillVersion("org-standards", "8ae7aaf85bd1f00d");
+	public static final SkillVersion STANDARDS = new SkillVersion("org-standards", "8ae7aaf85bd1f00d");
 
-	final AtomicInteger turns = new AtomicInteger();
+	public final AtomicInteger turns = new AtomicInteger();
 
-	final Scripted<ImplementRequest, ChangeSummary> coder;
+	public final Scripted<ImplementRequest, ChangeSummary> coder;
 
-	final Scripted<ReviewRequest, ReviewReport> reviewer = new Scripted<>("sdlc-reviewer", ReviewRequest.class,
+	public final Scripted<ReviewRequest, ReviewReport> reviewer = new Scripted<>("sdlc-reviewer", ReviewRequest.class,
 			ReviewReport.class, (request, context) -> clean(request));
 
-	final Scripted<DeployRequest, DeployResult> deployer = new Scripted<>("sdlc-deployer", DeployRequest.class,
+	public final Scripted<DeployRequest, DeployResult> deployer = new Scripted<>("sdlc-deployer", DeployRequest.class,
 			DeployResult.class, (request, context) -> new DeployResult(true, "dev-demo-run",
 					"https://dev-demo-run.apps.example.com", "Deployed " + request.headSha()));
 
-	final List<@Nullable String> released = new CopyOnWriteArrayList<>();
+	public final List<@Nullable String> released = new CopyOnWriteArrayList<>();
 
-	ScriptedHosts(String runId) {
+	public ScriptedHosts(String runId) {
 		this.coder = new Scripted<>("sdlc-coder", ImplementRequest.class, ChangeSummary.class,
 				(request, context) -> new ChangeSummary("sdlc/" + runId, "sha" + this.turns.incrementAndGet(),
 						List.of("src/main/java/App.java"), "Added the endpoint"));
 	}
 
-	static ReviewReport clean(ReviewRequest request) {
+	public static ReviewReport clean(ReviewRequest request) {
 		return new ReviewReport(request.kind(), request.headSha(), List.of(), "Looks fine", List.of(STANDARDS));
 	}
 

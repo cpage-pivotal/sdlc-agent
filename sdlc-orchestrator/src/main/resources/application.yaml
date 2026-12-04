@@ -53,6 +53,12 @@ sdlc:
     # How many times the reviewers may send a change back before it goes to the approver anyway
     max-review-rounds: 3
     draft-pull-requests: false
+  # Runs as the UI sees them: the event log and its stream (GET /api/runs/{id}/events)
+  runs:
+    # An agent's streamed text is merged for this long into one event
+    text-flush: 250ms
+    # A quiet stream sends a comment this often, so that proxies keep it open
+    keep-alive: 15s
 
 broker:
   base-url: ${BROKER_BASE_URL:}

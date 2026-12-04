@@ -1,6 +1,6 @@
 package org.tanzu.sdlc.pipeline;
 
-import org.tanzu.sdlc.agents.RemoteRoles;
+import org.tanzu.sdlc.agents.RunAgents;
 import org.tanzu.sdlc.github.GitHubClient;
 import org.tanzu.sdlc.identity.UserTokens;
 import org.tanzu.sdlc.triage.Triage;
@@ -27,7 +27,7 @@ class PipelineConfiguration {
 	}
 
 	@Bean
-	PipelineRunner pipelineRunner(PipelineGraph graph, RemoteRoles agents, UserTokens tokens,
+	PipelineRunner pipelineRunner(PipelineGraph graph, RunAgents.Factory agents, UserTokens tokens,
 			JdbcCheckpointStore checkpoints, ObjectProvider<PipelineListener> listeners) {
 		return new PipelineRunner(graph, agents, tokens, checkpoints, listeners.orderedStream().toList());
 	}
