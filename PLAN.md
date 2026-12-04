@@ -177,21 +177,6 @@ Original scope:
   - Update `docs/configuration/` and the CHANGELOG.
 - Follow `AGENTS.md`: NullAway, `spring-javaformat:apply`, and no vendor names in core.
 
-### A2. `../acp-spring`: explicit environment values for an agent
-
-**Status:** to do, before 3d.
-
-Why: the host gives each run's agent its own `JAVA_HOME`, `PATH` and cache locations (decision of 2026-12-03, CF toolchain section). Today `EnvironmentSettings(inherit, passThrough)` can only pass or drop variables the JVM already has. It cannot set a value.
-
-Scope:
-- Add `values` (name → value) to `EnvironmentSettings`, e.g. `EnvironmentSettings.isolated(passThrough).withValues(Map)`. Values apply after inheritance and pass-through and win over both. Mirror #50's naming and builder style.
-- Apply the values everywhere #50 applies the policy: `Stdio.toAgentParameters`, the `AcpHarnessProcessSupervisor` (goose serve), and `WorkspaceTerminals`.
-- Boot: `spring.ai.acp.harness.environment.values.<NAME>=…`.
-- Never log the values, only their names. A value may be sensitive, although sdlc-host puts none there.
-- Tests: extend `EnvironmentSettingsTests`. Add real-process checks, as in #50, that a set value reaches the agent's stdio process, the supervised process and a `terminal/create` command, and that it overrides an inherited variable of the same name.
-- Docs (`configuration/permissions.md`, `properties.md`) and the CHANGELOG.
-- Follow `AGENTS.md`: NullAway, `spring-javaformat:apply`, no vendor names in core. One PR, CI green, squash-merge, reinstall the SNAPSHOT.
-
 ### B. `../agent-credential-broker`: restore the `cloud-foundry` target
 
 **Status (2026-12-03):** done. On `main`: `2dee3f7` (Boot 4.0.5 → 4.2.0), `756605c` (target). As built:
@@ -274,7 +259,8 @@ Original scope:
     - Java: `maven.compiler.release` or `java.version` in `pom.xml`, a Gradle `toolchain { languageVersion }`, `.java-version`, `.sdkmanrc`; default 21.
     - Node: `.nvmrc`, `.node-version` or `package.json` `engines.node`; default the current LTS; none if there's no `package.json`.
   - `Toolchains` installs a requirement once into `cache/jdks/<major>` and `cache/node/<version>` on the volume. JDKs come from the Adoptium API and Node from `nodejs.org`, each SHA-256 verified. Installs are guarded by a file lock, so concurrent runs share one download.
-  - `RunEnvironment` yields the run's env values: `JAVA_HOME`, a `PATH` with the toolchain `bin` directories first, and the cache locations (`MAVEN_OPTS=-Dmaven.repo.local=…`, `GRADLE_USER_HOME`, `npm_config_cache`, `XDG_CACHE_HOME`). `RolePools` sets them on the run's pool through A2's `EnvironmentSettings` values.
+  - `RunEnvironment` yields the run's env values: `JAVA_HOME`, a `PATH` with the toolchain `bin` directories first, and the cache locations (`MAVEN_OPTS=-Dmaven.repo.local=…`, `GRADLE_USER_HOME`, `npm_config_cache`, `XDG_CACHE_HOME`). `RolePools` merges them into the run's pool settings as the tier-3 `env` block (`RuntimeOptions.of(Map.of("env", …))`). Every adapter applies that block last (`AcpHarnessEnvironment.layered`), for stdio agents and the supervised `goose serve` alike, so no acp-spring change is needed. `PATH` is set whole: the toolchain directories followed by the JVM's own `PATH`.
+  - Hosts set `terminal.enabled: false`. ACP client terminals (`terminal/*`) get only the narrowed JVM environment plus what the agent asks for, not the tier-3 block. With them off, goose and codex run commands in their own processes, which carry the run's env.
   - The deployer's `ArtifactBuilder` runs the build with the same `RunEnvironment`.
 - `agents`:
   - `HostRole` (CODER, REVIEWER, DEPLOYER) and the role's agents (reviewer: SECURITY, STYLE);
@@ -365,10 +351,10 @@ Original scope:
   - **Present:** `git`, `curl`, `wget`, `unzip`, `tar`, `gcc`, `make` (Ubuntu 22.04). The goose-supply deps add `goose` and `jq`.
   - **Runtime egress is open:** Maven Central, `services.gradle.org`, the npm registry, GitHub, Adoptium, BellSoft and `nodejs.org` all answer within about 1 s. Builds can resolve dependencies at run time, and a JDK can be downloaded at run time.
   - The foundation now has `java_buildpack_offline` v5.5.0. The probe ran on a v5.3.0 droplet, but the JRE-only layout is the buildpack's design, not a version difference.
-  - **Decision (2026-12-03): option 1, host-provisioned per run**, with acp-spring work item A2 (explicit env values). The options that were weighed:
+  - **Decision (2026-12-03): option 1, host-provisioned per run**, delivered through the tier-3 `env` block (host `toolchain` package). The options that were weighed:
     1. **Host-provisioned, per run (chosen).** At clone time, the host reads the Java version the repo asks for (`maven.compiler.release`/`java.version`, a Gradle toolchain, `.java-version`, `.sdkmanrc`; default 21). It installs that JDK into `cache/jdks/<major>` on the volume, from Adoptium with SHA-256 verification. The run's agent gets `JAVA_HOME` and `PATH` for it. Node works the same way (`.nvmrc` or `engines`, default LTS).
-       - The agent can only get those values if acp-spring can inject them. `EnvironmentSettings` has only inherit and pass-through, so this needs a small acp-spring addition: explicit values, applied to stdio, the supervisor and terminals.
-       - With it, the cache-directory symlinks become plain env vars too.
+       - The values reach the agent through the tier-3 `env` block of the run's `AcpHarnessSettings`. An acp-spring addition (explicit `EnvironmentSettings` values, "A2") was planned, then dropped on 2026-12-03 once the block was found to cover it.
+       - The cache-directory symlinks become plain env vars too.
     2. **A `jdk-supply-buildpack`**, in the pattern of goose/codex-supply. It installs fixed JDKs at staging, and `profile.d` sets `JAVA_HOME` and `PATH`, which agents already receive (`PATH` is in the baseline; `JAVA_HOME` via pass-through). Add `nodejs_buildpack` as a supply buildpack for Node.
        - Deterministic, with no download at run time.
        - Versions are fixed until the next restage, and the repo's own version is not honoured unless several JDKs are shipped.
@@ -387,7 +373,7 @@ Original scope:
   2. `sdlc.workspace.root` (`SDLC_WORKSPACE_ROOT`);
   3. `./runs` locally.
 
-  Under the root: `runs/<runId>/` (the clone) and `cache/` (build-tool caches shared across runs). `cache/` also holds the toolchains (`cache/jdks`, `cache/node`). Build tools reach the caches through the run's env values (host `toolchain` package, acp-spring A2), not through symlinks in `$HOME`. Releasing a run removes `runs/<runId>` but keeps `cache/`.
+  Under the root: `runs/<runId>/` (the clone) and `cache/` (build-tool caches shared across runs). `cache/` also holds the toolchains (`cache/jdks`, `cache/node`). Build tools reach the caches through the run's env values (host `toolchain` package, tier-3 `env`), not through symlinks in `$HOME`. Releasing a run removes `runs/<runId>` but keeps `cache/`.
 - The host's `RunCapacity` refuses a run when the volume's usable space is below `sdlc.workspace.min-free` (default 2 GB). The A2A task fails with a capacity code, and the orchestrator shows it.
 - A mount is fixed when the container starts. Binding a new volume needs a restart, so there is no per-run provisioning; when 10 GB is not enough, move to a larger plan.
 - A block volume is assumed to attach to one container, so the volume-backed hosts run as 1 instance and push with the default (stop/start) strategy, not `--strategy rolling`.
@@ -453,8 +439,7 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - `RemoteA2aAgent` and `AgentA2aExecutor`;
      - typed input and output; the `EventCodec` SPI; `contextId` sessions; cancel; bearer forwarding.
      - Tests run an in-process A2A server against the client.
-   - A2. acp-spring explicit environment values (PR, merge, reinstall the SNAPSHOT). It's independent of 3b and 3c, so it can land anytime before 3d.
-   - 3d. `sdlc-host` (needs A2):
+   - 3d. `sdlc-host`:
      - identity (resource server, broker client, `RunDelegations`);
      - `WorkspaceVolume` and `RunWorkspace`;
      - `toolchain`: `ToolchainRequirements`, `Toolchains` and `RunEnvironment`. Tests use a fake download source and a sample repo per build tool;
