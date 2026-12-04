@@ -10,20 +10,23 @@
  * agent as parts in and artifacts out.
  *
  * <p>
- * Built here (PLAN.md, step 3c):
+ * Built here:
  * <ul>
- * <li>A JSON-RPC endpoint on Spring MVC that serves the SDK's streaming methods as SSE,
- * which {@code A2ARemoteAgent} uses whenever its run streams, and that hands the SDK the
- * authenticated caller from Spring Security.</li>
- * <li>An {@code AgentExecutor} that forwards a run's progress events (model frames, an
- * agent's own events) as {@code working} status updates through an {@code EventCodec},
- * fails a task with a reason, and makes the caller available to the agent's
- * attributes.</li>
- * <li>Client side: a call interceptor that forwards the run owner's bearer token, and an
- * output converter from a data part to a typed value.</li>
+ * <li>{@link org.tanzu.agent.a2a.server}: the JSON-RPC binding on Spring MVC, streaming
+ * included (SSE), that hands the SDK the caller Spring Security authenticated; an
+ * executor that forwards a run's progress, fails a task with a reason and records the
+ * caller for the agent's attributes; the SDK's wiring, with tasks owned by their caller.
+ * An application serving an agent declares an {@code AgentExecutor} and an
+ * {@code AgentCard} bean. Its security must let the card
+ * ({@code /.well-known/agent-card.json}) through without credentials, and permit
+ * {@code ASYNC} dispatches, which end a streamed response.</li>
+ * <li>{@link org.tanzu.agent.a2a.client}: the run owner's bearer on every call, and typed
+ * output.</li>
+ * <li>{@link org.tanzu.agent.a2a.progress} and {@link org.tanzu.agent.a2a.failure}: what
+ * travels in status messages, written by the server and read by the client.</li>
  * </ul>
  *
  * <p>
- * The package is renamed on contribution upstream (work item F).
+ * The package is renamed on contribution upstream (PLAN.md, work item F).
  */
 package org.tanzu.agent.a2a;

@@ -30,6 +30,11 @@
             <groupId>org.a2aproject.sdk</groupId>
             <artifactId>a2a-java-sdk-transport-jsonrpc</artifactId>
         </dependency>
+        <!-- The endpoint (A2aJsonRpcController) and its auto-configuration, active once an app declares an agent -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
 
         <!-- Test -->
         <dependency>
@@ -38,8 +43,20 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The tests' server is a resource server, as the hosts are: the bearer must reach the A2A User -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Interrupt and resume need a checkpoint on both ends -->
+        <dependency>
             <groupId>org.springframework.experimental.ai</groupId>
-            <artifactId>spring-ai-agent-a2a-test-support</artifactId>
+            <artifactId>spring-ai-agent-checkpoint</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

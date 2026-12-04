@@ -242,6 +242,30 @@ Original scope:
 - a2a-java is pinned with `a2a-java-sdk.version` (1.4.0.Final), not with its BOM. The BOM also manages slf4j, logback, JUnit and Mockito, and importing it broke Boot's Micrometer wiring.
 
 **`a2a-agent-bridge`** (from the 3b research below):
+
+**Status (2026-12-03):** built in 3c. As built, under `org.tanzu.agent.a2a`:
+- `server`:
+  - `A2aServerConfiguration`, an auto-configuration active when the app declares an `AgentExecutor` and an `AgentCard` bean. It builds the SDK objects itself and keeps them out of the context: Spring honours their CDI annotations (`@Inject` fields, `@PostConstruct`) and would re-inject over the builder's settings.
+  - `A2aJsonRpcController`: `POST /a2a` (`a2a.server.path`) for every method, SSE for `SendStreamingMessage`/`SubscribeToTask` (`X-Accel-Buffering: no`); `GET /.well-known/agent-card.json`, which resolves a relative interface URL (`/a2a`) against the request, so a host's card names the address it was reached at (`*.apps.internal` on CF, a random port in tests). The SDK gets a `User` wrapping the servlet request's principal (Spring Security's `Authentication`), so the bridge needs no Spring Security API.
+  - `ProgressForwardingExecutor` (builder: codec, callers, failure classifiers, flush interval). It runs with model streaming, buffers encoded events for 500 ms and merges what the codec allows (text deltas), then sends one `working` update. Nothing is emitted after a cancel.
+  - `A2aCallers`/`A2aCaller`: the caller by run id; `callers.attribute(caller -> ...)` is the agent attribute function.
+  - `FailureClassifier`: a `TaskFailedException` anywhere in the cause chain is recognized; anything else fails the task as `internal`, without the exception's message.
+  - `TaskOwnership`, the SDK's `TaskAuthorizationProvider`: a task belongs to the caller who created it, and other callers are told it doesn't exist. (The SDK's builder defaults to `authorizationRequired` and, without a provider, refuses every request.)
+  - `BoundedTaskStore` around the SDK's `InMemoryTaskStore`: drops progress messages from task history (the SDK moves every status message into history) and forgets a task `a2a.server.task-retention` (1 h) after it ends.
+  - `JsonRpcTransportMetadata`, registered with `ServiceLoader`: the SDK checks the card's transports against the ones registered, which only its Quarkus integrations do.
+  - Properties `a2a.server.*`: `path`, `stream-timeout` (1 h), `blocking-timeout` (30 min), `task-retention` (1 h).
+- `client`: `BearerForwarding.of(tokenSupplier)` (a `configureClient` customizer; the supplier is asked per call) and `DataPartOutput.of(type)`.
+- `progress`: `EventCodec` (`encode`, `decode(encoded, clientPath)`, `coalesce`; `EventCodec.of(...)` combines), `EncodedEvent(type, path, data)`, `ModelFrameCodec` (text and reasoning deltas; complete frames aren't forwarded, since the deltas carried them), and `ProgressMessages`, the wire format: a status message marked in its metadata, one data part `{type, path, data}` per event. `ProgressMessages.decode(A2AClientEvent, codec)` is the orchestrator's entry point.
+- `failure`: `FailureReason(code, message)` travels as the `failed` status message: a text part `[code] message` (which `A2ANativeRemoteAgent` puts in the client's `RunException`) and a data part. `FailureReason.from(Throwable)` and `.from(Message)` read it back on the client.
+- Tests (21): `A2aBridgeWireTests` runs `A2ARemoteAgent` against a real server on a random port, a resource server like the hosts, with a scripted agent behind `ConvertingAgent`: typed round trip streamed and blocking, progress (one merged delta, a custom event, none left in history), a blocking call outliving the SDK's 5 s wait, interrupt and resume of the same task, cancel (task `CANCELED`, server run interrupted), bearer refused, ownership (another user gets "task not found"), failure reasons (given and `internal`), two tasks of one context at once, JSON-RPC parse errors. Unit tests for the codec, the task store and failure reasons.
+- Answers to the 3c questions:
+  - The SDK does **not** serialize two tasks of one `contextId`: they run at the same time, so the parallel reviewers can share the pipeline's.
+  - `ClientCallInterceptor`s **do** apply on the streaming path (`JSONRPCTransport.sendMessageStreaming` applies them; the wire test's streamed calls carry the user).
+  - The remote timeout is still the orchestrator's to set per host (3f).
+- Found along the way:
+  - The SDK's `DefaultRequestHandler.Builder` sets test-oriented waits for a blocking `SendMessage`: 5 s for the agent (after which it answers with the task still `working`, and a non-streaming `A2ANativeRemoteAgent` waits forever) and 2 s for its own event consumer, whose graceful close alone takes ~1.5 s. The bridge sets them by reflection (no setter): `a2a.server.blocking-timeout` and the SDK's production default of 5 s. Even so a blocking call costs ~1.5–3 s more than a streamed one, so the orchestrator should stream.
+  - A streamed call's errors (an HTTP 401, a JSON-RPC error) go to the A2A client's streaming error handler, which `A2ANativeRemoteAgent` doesn't set, so the run fails only when its timeout expires. A blocking call fails at once. Upstream item in F; until then the orchestrator should check the user's token before a run.
+- For the hosts (3d): security must permit the card path without credentials and `ASYNC` dispatches (which end a streamed response); map the caller to `PRINCIPAL` with `callers.attribute(...)`; add a `FailureClassifier` for the broker's `user_delegation_required` and throw `TaskFailedException("capacity", ...)` from `RunCapacity`; declare the card's interface as `/a2a`.
 - **Reused from Spring AI Agent 0.8.0, as is:**
   - `A2ARemoteAgent<I, O>` (client) is the graph node. It already maps:
     - input → parts (`String` → text part, anything else → data part);
@@ -267,10 +291,7 @@ Original scope:
 - **Not used:**
   - `spring-ai-a2a` 0.4.0 (server). Its `MessageController` answers the streaming methods with `UnsupportedOperationError`. It always passes `UnauthenticatedUser` (a TODO in its source). It serves one card and executor at `/`. Its auto-configuration activates whenever `ChatClient` is on the classpath, so exclude it if it ever comes in transitively.
   - `spring-ai-agent-utils-a2a` 0.14.0. It is a text-only `ChatClient` subagent tool that blocks for 60 s, on the older `io.a2a` 0.3.x SDK line.
-- **To verify in 3c:**
-  - whether the SDK serializes two tasks in one `contextId` (the parallel reviewers share the pipeline's);
-  - that `ClientCallInterceptor`s apply on the streaming path too;
-  - `A2ANativeRemoteAgent`'s default timeout is 5 min, so set it per host above the harness turn timeout (15 min) plus clone and build time.
+- **Verified in 3c** (status above): two tasks of one `contextId` run at the same time; `ClientCallInterceptor`s apply on the streaming path. Still to do in 3f: `A2ANativeRemoteAgent`'s default timeout is 5 min, so set it per host above the harness turn timeout (15 min) plus clone and build time.
 
 **`sdlc-host`** packages, under `org.tanzu.sdlc.host`:
 - `identity`:
@@ -432,6 +453,10 @@ All three use the same mock run data and avatar placeholders. The user picks one
     - access to the caller (`RequestContext.getCallContext().getUser()`) from the agent's attributes.
   - **Spring AI Agent** (`spring-ai-agent-a2a-client`): a per-call `ClientCallContext` (today `null`), so one `A2ARemoteAgent` can serve many users. We work around it by building the nodes per run.
   - **spring-ai-a2a** (`MessageController`): serve the streaming methods (SSE), and pass the authenticated user instead of `UnauthenticatedUser`. That would let a host use its auto-configuration instead of the bridge's own controller.
+  - Found in 3c:
+    - **Spring AI Agent** (`A2ANativeRemoteAgent`): pass an error consumer to a streamed `sendMessage` that fails the response. Today a streamed call's HTTP or JSON-RPC error is lost and the run waits out its timeout.
+    - **Spring AI Agent** (`A2ANativeRemoteAgent`): every status message is appended to the run's conversation, progress included. With forwarded progress that is one message per flush (500 ms) for a whole turn, in the orchestrator's memory and checkpoints. Skip messages marked as progress, or let the application filter.
+    - **a2a-java** (`DefaultRequestHandler.Builder`): setters for the blocking waits, production defaults instead of the test values (5 s / 2 s); a `TransportMetadata` registration for the JSON-RPC transport in `a2a-java-sdk-transport-jsonrpc` itself.
 - The bridge's mapping is defined entirely by Spring AI Agent concepts (`AgentRun` events, interrupts, sessions). It is not ACP-specific, and it would serve a `ChatClientAgent` or a `GraphAgent` the same way.
 - Path:
   1. Build the gaps as `a2a-agent-bridge` here (3c).
@@ -477,7 +502,7 @@ All three use the same mock run data and avatar placeholders. The user picks one
        - Interrupt: store what resume needs in `context.getStorage()` (a `SerializableStorage.Key`), invoke `TurnHook.onTurnProgress` so a checkpoint is taken, then throw `InteractionRequiredException(payload, runId, path)`.
        - Resume: override `resume(ExecutionContext)`, call `context.restoreResumeState(ResumeState.class)` and read the answer with `context.consumeResumeValue(type)`. `AcpHarnessAgent` never interrupts and doesn't override `resume`: a checkpointed run restarts before its step (at least once).
        - Attributes are `builder.attribute(key, ctx -> value)`, evaluated per context. Parallel branches run on other threads, so a value must come from the context (its run id), not from a `ThreadLocal`.
-   - 3c. `a2a-agent-bridge` (scope per D):
+   - ✅ 3c. `a2a-agent-bridge` (2026-12-03; as built and findings under D, `a2a-agent-bridge`). `./mvnw verify` green: 21 bridge tests plus the host and orchestrator context tests. Scope was:
      - server: `A2aJsonRpcController` (JSON-RPC + SSE, authenticated `User`), `A2aServerConfiguration`, `ProgressForwardingExecutor`, `A2aCallers`, the `EventCodec` SPI;
      - client: `BearerForwarding` and `DataPartOutput`, used with `A2ARemoteAgent`;
      - tests on a `RANDOM_PORT` server with a scripted `Agent`: typed round trip, streamed progress events, input-required and resume, cancel, the bearer reaching the server's `User`, a failure reason, and the open questions listed under D.
