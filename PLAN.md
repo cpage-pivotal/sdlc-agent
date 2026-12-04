@@ -207,6 +207,9 @@ Original scope:
 - New `applicationLogs(applicationName, lines?, sources?, ...)`: reads Log Cache newest-first like `cf logs --recent`, with an optional source filter (`APP`, `STG`, `RTR`, ...). Note that **Log Cache retention here is short** (an app's logs from ~30 min earlier were already evicted), so the deploy agent should read logs right after deploying.
 - The public route is behind Cloudflare, which 403s the `Python-urllib` user agent. Java/Reactor Netty UAs are fine.
 - **Follow-up for the host topology** (vars only, no code): `CF_DEPLOY_ALLOWED_SOURCE_HOSTS=sdlc-deployer.apps.internal`, and the network policy becomes `cloud-foundry-mcp-server → sdlc-deployer`.
+  - ✅ Done 2026-12-04: the value is set in the local `vars.yaml`. The jar was rebuilt from `cb82661` and pushed with `cf push --vars-file=vars.yaml`; `cf env` shows the new value. `/mcp` answers 401 without a token, and the RFC 9728 metadata is unchanged.
+  - The network policy waits for step 9, since `sdlc-deployer` isn't pushed yet. It is in the CF post-push list under D.
+  - Seen in the startup log: cf-java-client's version-compatibility check fails with `UaaException: invalid_client: Bad credentials`. The app has no credentials of its own (it calls the CF API with each user's token), and it started anyway. It is not known whether earlier deploys logged the same.
 
 Original scope:
 
@@ -741,7 +744,7 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - Changes requested, then rejected: after the interrupt the coder's session lives on, and its next prompt is the approver's comment alone. A new commit goes back to approval. Rejected: no PR, and every host has released the run.
      - `azp`: on every host, the user's token from another client of the same issuer is answered 401 `invalid_token` ("The token was not issued to the orchestrator"), and so is no token. The same call with the orchestrator's token gets through. No broker exchange happens.
    - Still not covered: a streamed call that the host refuses (401) still waits out the stage's timeout (F, found in 3c). The wire tests check the refusal with a plain JSON-RPC call.
-5. C. cloud-foundry-mcp `pushApplicationFromSource` (done) and its vars follow-up for `sdlc-deployer`; B. the broker target (done).
+5. ✅ C. cloud-foundry-mcp `pushApplicationFromSource` (done) and its vars follow-up for `sdlc-deployer` (done 2026-12-04; the network policy waits for step 9); B. the broker target (done).
 6. Media scripts, then generate avatars and voice lines.
 7. E. Design proposals, then the user's choice.
 8. Angular UI per the chosen design.
