@@ -28,6 +28,9 @@ applications:
       - java_buildpack_offline
     health-check-type: http
     health-check-http-endpoint: /actuator/health
+    # CF's default is 1 s. A host's JVM shares its container's CPU with the agent's builds, and a missed check
+    # gets the instance killed mid-turn (seen in step 9: the coder and deployer on one cell, in the same second).
+    health-check-invocation-timeout: 10
     routes:
       - route: sdlc-agent.((apps-domain))
     services:
@@ -60,6 +63,9 @@ applications:
       - java_buildpack_offline
     health-check-type: http
     health-check-http-endpoint: /actuator/health
+    # CF's default is 1 s. A host's JVM shares its container's CPU with the agent's builds, and a missed check
+    # gets the instance killed mid-turn (seen in step 9: the coder and deployer on one cell, in the same second).
+    health-check-invocation-timeout: 10
     routes:
       - route: sdlc-coder.apps.internal
     services:
@@ -88,6 +94,9 @@ applications:
       - java_buildpack_offline
     health-check-type: http
     health-check-http-endpoint: /actuator/health
+    # CF's default is 1 s. A host's JVM shares its container's CPU with the agent's builds, and a missed check
+    # gets the instance killed mid-turn (seen in step 9: the coder and deployer on one cell, in the same second).
+    health-check-invocation-timeout: 10
     routes:
       - route: sdlc-reviewer.apps.internal
     services:
@@ -117,6 +126,9 @@ applications:
       - java_buildpack_offline
     health-check-type: http
     health-check-http-endpoint: /actuator/health
+    # CF's default is 1 s. A host's JVM shares its container's CPU with the agent's builds, and a missed check
+    # gets the instance killed mid-turn (seen in step 9: the coder and deployer on one cell, in the same second).
+    health-check-invocation-timeout: 10
     routes:
       - route: sdlc-deployer.apps.internal
     services:
