@@ -1,16 +1,16 @@
 # Secrets and credentials
-/vars.yaml
+vars.yaml
 
 # Maven build output
-/target/
+target/
 
 # Node.js / Angular artifacts
-src/main/frontend/node_modules/
-src/main/frontend/dist/
-src/main/frontend/.angular/
+sdlc-orchestrator/src/main/frontend/node_modules/
+sdlc-orchestrator/src/main/frontend/dist/
+sdlc-orchestrator/src/main/frontend/.angular/
 
-# Run workspaces when run locally (sdlc.workspace.root)
-/runs/
+# Run workspaces when a host runs locally (sdlc.workspace.root defaults to ./runs)
+runs/
 
 # IDE / OS
 .idea/

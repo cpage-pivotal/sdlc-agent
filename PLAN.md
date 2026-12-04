@@ -22,8 +22,9 @@ Decisions made with the user:
 - Tickets are GitHub Issues or free text.
 - Agent workspaces that need more disk get `block-storage` volumes (2026-12-03).
 - **The ACP agents run as separate CF apps ("agent hosts"), one per role, reached over A2A** (2026-12-03).
-  - We don't invent a protocol: A2A is the standard for this, and Spring already has A2A support (`spring-ai-community/spring-ai-a2a` for servers, `spring-ai-agent-utils-a2a` for clients).
-  - The missing generic piece is a bridge between Spring AI Agent's `Agent` and A2A, in both directions. It is built here as a standalone module and proposed upstream (work item F).
+  - We don't invent a protocol: A2A is the standard for this.
+  - Spring AI Agent 0.8.0 ships its own A2A modules (`spring-ai-agent-a2a-client`, `-server`, `-test-support`, published 2026-12-02). They provide the `Agent` ↔ A2A mapping: `A2ARemoteAgent` as a graph node, and `ConvertingAgent` plus `AgentExecutorAdapter` on the server. We reuse them (research in 3b, below).
+  - What they leave out is built here, in the `a2a-agent-bridge` module, and proposed upstream (work item F): an SSE streaming endpoint, the caller's identity on the server, and forwarding of a run's progress events.
   - The encoding of `AcpHarnessAgentEvent` goes to acp-spring (work item G).
 
 ## Topology
@@ -98,7 +99,9 @@ No token ever enters an agent process.
 
 ## Pipeline graph (orchestrator, Spring AI Agent 0.8.0)
 
-Built with `Graph.builder().inputType(Ticket.class)…` / `GraphBuilder.edge|conditionalEdge|transformingEdge`. The signatures were verified in `~/.m2/.../spring-ai-graph-0.8.0.jar` and `spring-ai-agent-0.8.0.jar`. Remote nodes are the bridge's `Agent` implementation (work item F) pointed at a host.
+Built with `Graph.builder().inputType(Ticket.class)…` / `GraphBuilder.edge|conditionalEdge|transformingEdge`. The signatures were verified in `~/.m2/.../spring-ai-graph-0.8.0.jar` and `spring-ai-agent-0.8.0.jar`. Remote nodes are Spring AI Agent's `A2ARemoteAgent`, pointed at a host, with the bridge's bearer forwarding and typed output converter.
+
+A pipeline run starts with `RunIdentification(sessionId = runId, runId = runId)`. `A2ARemoteAgent` sends the run's session id as the A2A `contextId`, so every call to a host carries the pipeline's run id.
 
 ```
 triage       ChatClientAgent (Tanzu AI Models chat model), Ticket → Plan
@@ -106,14 +109,15 @@ triage       ChatClientAgent (Tanzu AI Models chat model), Ticket → Plan
               Plan|ReviewFeedback → ChangeSummary{headSha, files, summary}
               (the host clones/creates sdlc/<runId> on the first turn; commits and pushes after every turn)
  → reviews    AgentNodes.parallel("reviews", [security, style], SelectionPolicy.all(), merge → ReviewVerdict)
-              remote: sdlc-reviewer, one A2A skill per reviewer, each in its own context; clones headSha → List<Finding>
+              remote: sdlc-reviewer, one A2A agent; ReviewRequest{kind, headSha} picks the reviewer, which
+              runs in its own ACP session; clones headSha → List<Finding>
  → conditionalEdge(verdict.blocking() && iteration < 3) → implement   (transformingEdge to ReviewFeedback)
  → deploy     remote: sdlc-deployer, DeployRequest{repo, headSha} → DeployResult{deployed, url, reason}
  → approve    AgentNodes.interrupt("approve", ApprovalPacket → ApprovalDecision)
  → conditionalEdge(decision.approved) → openPullRequest (Java: GitHub REST as the user, links the issue)
    else (changes requested) → implement with the approver's comment; (rejected) → cleanup
- → cleanup    (Java, after PR or reject: deployer host's teardown skill deletes the dev app;
-              every host releases the run's sessions and workspace)
+ → cleanup    (Java, after PR or reject: DELETE /runs/{runId} on every host, with the user's token:
+              the deployer deletes the dev app; every host releases the run's sessions and workspace)
 ```
 
 `prepareWorkspace` and `publishBranch` from the earlier design are gone. The coder host owns the branch, and every turn ends pushed.
@@ -126,7 +130,9 @@ Notes:
   - Each host has its own `RunCapacity` (concurrent runs, free disk).
 - **Coder loop:**
   - The coder's NAMED session hears the findings only.
-  - Session reuse across graph-cycle iterations is untested upstream (the name is agentName + sessionId + context path). Over A2A, the host keys the session by `contextId`.
+  - Session reuse across graph-cycle iterations is untested upstream (the name is agentName + sessionId + context path). Over A2A, each call is a new task, and so a new run on the host: `RunIdentification(sessionId = contextId, runId = taskId)`, as `AgentExecutorAdapter` maps it. With `contextId` = the pipeline's run id, the coder's session name is the same on every turn.
+  - A host run's conversation starts empty (no `SessionFeature` on hosts). A NAMED session that continues is sent only the input, so nothing more is needed while the session lives.
+  - After a host restart the session is gone, and an empty conversation means the fresh session would hear only the findings. So the coder's input always carries the plan as well as the feedback. The host renders only the feedback while its session lives, and both when the session is new. `AcpHarnessAgent.sessionName` is package-private, so in 3d the host either tracks its own sessions per `contextId` or asks acp-spring to expose the name.
   - A wire test through the bridge with `ScriptedAcpAgent` comes first in the host slice.
   - A run is pinned to the host instance that holds its session. Hosts start at 1 instance; with more, the orchestrator records the instance index and calls `<index>.sdlc-coder.apps.internal`.
 - **Deploy agent:**
@@ -224,27 +230,47 @@ Original scope:
 
 | Module | What | CF apps |
 |---|---|---|
-| `a2a-agent-bridge` | Generic `Agent` ↔ A2A bridge (work item F). No sdlc or ACP dependencies. Package `org.tanzu.agent.a2a`, renamed on contribution. | n/a (library) |
+| `a2a-agent-bridge` | What Spring AI Agent's A2A modules leave to the application (work item F). No sdlc or ACP dependencies. Package `org.tanzu.agent.a2a`, renamed on contribution. | n/a (library) |
 | `sdlc-host` | The agent host. One codebase; the role comes from `SDLC_HOST_ROLE=coder\|reviewer\|deployer`. | `sdlc-coder`, `sdlc-reviewer`, `sdlc-deployer` |
 | `sdlc-orchestrator` | Graph, UI, persistence. The CF app keeps the name `sdlc-agent`. | `sdlc-agent` |
+| `sdlc-contract` | The typed records the orchestrator and hosts exchange (`Plan`, `ChangeSummary`, `Finding`, ...). Plain records, no Spring. Added in 3d with the first record. | n/a (library) |
 
-- 3a's single-module skeleton is split into these:
-  - `AgentRuntimes` and the `AcpProperties` template → `sdlc-host`;
-  - schema, Postgres and Flyway → `sdlc-orchestrator`.
-- The frontend build (`frontend-maven-plugin` 1.15.1, a profile active once `src/main/frontend/package.json` exists) moves into `sdlc-orchestrator`.
+- ✅ 3b split 3a's single-module skeleton into these (`sdlc-agent-parent` is the root aggregator):
+  - `AgentRuntimes` and the `AcpProperties` template → `sdlc-host` (`org.tanzu.sdlc.host.agents`), with the acp-spring auto-configuration exclusions and `environment.inherit: false`;
+  - schema, Postgres and Flyway → `sdlc-orchestrator`. The orchestrator has no acp-spring dependency; a test asserts that no ACP client class is on its classpath.
+- The frontend build (`frontend-maven-plugin` 1.15.1, a profile active once `src/main/frontend/package.json` exists) moved into `sdlc-orchestrator`.
+- a2a-java is pinned with `a2a-java-sdk.version` (1.4.0.Final), not with its BOM. The BOM also manages slf4j, logback, JUnit and Mockito, and importing it broke Boot's Micrometer wiring.
 
-**`a2a-agent-bridge`** (design gated on the research in 3b):
-- `RemoteA2aAgent<I, O>`: a Spring AI Agent `Agent` backed by an A2A client, usable as a graph node.
-- `AgentA2aExecutor`: exposes any `Agent` as an a2a-java `AgentExecutor` on the server side.
-- Mapping:
-  - input → message (text part + JSON data part);
-  - typed output ← artifact data part, deserialized to `O`;
-  - `AgentRun` events ↔ status updates, through an `EventCodec` SPI (acp-spring supplies one for `AcpHarnessAgentEvent`, work item G);
-  - session ↔ `contextId`;
-  - interrupt / `InteractionRequiredException` ↔ `input-required`;
-  - run cancel ↔ `tasks/cancel`;
-  - caller identity ↔ the A2A security scheme (bearer). A client interceptor forwards the user's token.
-- Reuse `spring-ai-a2a` (server auto-config) and `spring-ai-agent-utils-a2a` (client) where 3b shows they fit; otherwise build on the a2a-java SDK directly.
+**`a2a-agent-bridge`** (from the 3b research below):
+- **Reused from Spring AI Agent 0.8.0, as is:**
+  - `A2ARemoteAgent<I, O>` (client) is the graph node. It already maps:
+    - input → parts (`String` → text part, anything else → data part);
+    - session id → `contextId`;
+    - `input-required`/`auth-required` → `InteractionRequiredException`, and resume → a message on the same task;
+    - run cancel → `tasks/cancel`;
+    - each client event → an `A2AClientEvent` published on the run.
+  - `ConvertingAgent` (server) exposes a typed `Agent<I, O>` as parts in and artifacts out (data part ↔ `I`, `O` → data-part artifact).
+- **Built here:**
+  - `A2aJsonRpcController`: a JSON-RPC endpoint on Spring MVC (A2A v1.0 only, since both ends are a2a-java 1.4).
+    - It serves `SendStreamingMessage`/`SubscribeToTask` as SSE from `JSONRPCHandler.onMessageSendStream`'s `Flow.Publisher`. `A2ARemoteAgent` uses the streaming client whenever its run streams, and only streaming carries progress.
+    - It builds the `ServerCallContext` with a `User` adapted from Spring Security's `Authentication`.
+  - `A2aServerConfiguration`: the SDK wiring (`DefaultRequestHandler`, `InMemoryTaskStore`, `MainEventBus` and its processor, `InMemoryQueueManager`, an executor, the agent card). Modelled on spring-ai-a2a's auto-configuration.
+  - `ProgressForwardingExecutor`: an `AgentExecutor`, extending what `AgentExecutorAdapter` does:
+    - runs the agent with `modelStreaming = true`. The adapter's `run(parts, id)` doesn't stream, so `AcpHarnessAgent` would emit no text deltas;
+    - forwards progress events (`ModelFrameEvent`, an agent's own events) as `working` status updates whose message carries a data part, through an `EventCodec` SPI (`AgentEvent` → optional data);
+    - fails a task with a message carrying a reason code (e.g. `user_delegation_required`, `capacity`); the adapter calls `fail()` with none;
+    - records the caller per task id (= the host's run id) in `A2aCallers`, so that an agent attribute (`PRINCIPAL`) can resolve it from `context.getRunId()` on any thread.
+  - Client side:
+    - `BearerForwarding`, a `ClientCallInterceptor` added through `configureClient(b -> b.withTransport(JSONRPCTransport.class, new JSONRPCTransportConfigBuilder().addInterceptor(...)))`. `A2ANativeRemoteAgent` passes a null `ClientCallContext`, so the token can't travel with a call. The interceptor is bound to one user's token supplier, so the orchestrator builds the remote nodes per run;
+    - `DataPartOutput`, the output converter: a single data-part artifact → `O` with Jackson. The default converter only handles `String`;
+    - the `EventCodec`'s decode side, applied to `A2ATaskUpdateEvent` status messages by the orchestrator's `RunEventMapper`.
+- **Not used:**
+  - `spring-ai-a2a` 0.4.0 (server). Its `MessageController` answers the streaming methods with `UnsupportedOperationError`. It always passes `UnauthenticatedUser` (a TODO in its source). It serves one card and executor at `/`. Its auto-configuration activates whenever `ChatClient` is on the classpath, so exclude it if it ever comes in transitively.
+  - `spring-ai-agent-utils-a2a` 0.14.0. It is a text-only `ChatClient` subagent tool that blocks for 60 s, on the older `io.a2a` 0.3.x SDK line.
+- **To verify in 3c:**
+  - whether the SDK serializes two tasks in one `contextId` (the parallel reviewers share the pipeline's);
+  - that `ClientCallInterceptor`s apply on the streaming path too;
+  - `A2ANativeRemoteAgent`'s default timeout is 5 min, so set it per host above the harness turn timeout (15 min) plus clone and build time.
 
 **`sdlc-host`** packages, under `org.tanzu.sdlc.host`:
 - `identity`:
@@ -268,10 +294,11 @@ Original scope:
   - the `AcpHarnessAgent` builders, with `PRINCIPAL` and typed output;
   - instructions in `src/main/resources/agents/*.md`.
 - `a2a`:
-  - the agent card and one skill per agent, exposed through the bridge;
-  - `contextId` = runId (the NAMED session);
+  - one A2A agent per host, the role's typed agent wrapped in `ConvertingAgent`, behind the bridge's executor. The reviewer host's agent takes a `ReviewRequest{kind, headSha}` and delegates to the security or the style `AcpHarnessAgent`. Each has its own name, so each gets its own ACP session even though both share the pipeline's `contextId`;
+  - the agent card (bearer security scheme, streaming capability);
+  - `contextId` = the pipeline's run id, so the NAMED session is stable across turns;
   - `RunCapacity`;
-  - release and cleanup.
+  - `DELETE /runs/{runId}` (plain REST, the user's bearer): releases the run's pools and workspace. On the deployer, it first deletes `dev-<repo>-<runId>`.
 - `deploy` (deployer role only):
   - `ArtifactBuilder` builds the jar (or zips the source for non-JVM stacks) on the volume;
   - `BitsController` serves it on `sdlc-deployer.apps.internal` with a token, an expiry and single use;
@@ -286,9 +313,9 @@ Original scope:
   - `/auth/status`.
 - `ticket`: the `Ticket` record, GitHub issue listing as the user, free-text tickets.
 - `github`: compare (diff) and pull requests, as the user.
-- `agents`: `RemoteRoles` holds the bridge clients per host, the token-forwarding interceptor and instance pinning.
+- `agents`: `RemoteRoles` holds each host's agent card (fetched once). Per run, it builds that run's `A2ARemoteAgent`s with the bridge's `BearerForwarding` bound to the run owner's `UserTokens`, the typed output converter, a timeout per host, and instance pinning.
 - `pipeline`:
-  - typed records (`Plan`, `ChangeSummary`, `Finding`, `ReviewVerdict`, `DeployRequest`, `DeployResult`, `ApprovalPacket`, `ApprovalDecision`), in a small shared `contract` package that the host also uses;
+  - typed records (`Plan`, `ChangeSummary`, `Finding`, `ReviewVerdict`, `DeployRequest`, `DeployResult`, `ApprovalPacket`, `ApprovalDecision`), in the `sdlc-contract` module, which the hosts also use;
   - the `PipelineGraph` factory;
   - `PipelineRunner` (starts, resumes and cancels runs);
   - `JdbcCheckpointStore`.
@@ -296,7 +323,7 @@ Original scope:
   - `RunEventMapper` maps `AgentRun#events()` to UI events:
     - `NodeEvent` → stage enter/exit;
     - `ModelFrameEvent` → text deltas;
-    - `AcpHarnessAgentEvent` (rebuilt by the bridge from the host's stream) → tool/plan/usage. Since acp-spring #51 (`e8c2908`), `ToolCallStarted.status()` tells a `PENDING` call (announced, maybe awaiting permission) from one that is running, so the UI can show "waiting" and "acting" separately;
+    - `A2AClientEvent.A2ATaskUpdateEvent` status messages from a host, decoded by the `EventCodec` back into `AcpHarnessAgentEvent` → tool/plan/usage. Since acp-spring #51 (`e8c2908`), `ToolCallStarted.status()` tells a `PENDING` call (announced, maybe awaiting permission) from one that is running, so the UI can show "waiting" and "acting" separately;
     - `RunInterruptedEvent` → awaiting approval.
   - It derives semantic **alerts** (`started`, `finding_raised`, `all_clear`, `fix_applied`, `deploy_succeeded`, `deploy_skipped`, `awaiting_approval`, `pr_opened`, `failed`).
   - `RunRepository` (Postgres: runs and an event log for replay and late join).
@@ -395,22 +422,28 @@ Before building the Angular UI, generate 3 contrasting proposals for the Run the
 
 All three use the same mock run data and avatar placeholders. The user picks one, and its tokens and layout drive the Angular build. Note: the `claude_design` MCP server failed to connect this session (403). Run `/design-login` before this step.
 
-### F. Upstream: `Agent` ↔ A2A bridge for Spring AI Agent
+### F. Upstream: the A2A gaps in Spring AI Agent and spring-ai-a2a
 
-- Spring AI Agent 0.8.0 has no remote-agent support. The `spring-ai-agent` and `spring-ai-graph` jars contain no A2A, remote or HTTP client classes.
-- The bridge's mapping is defined entirely by Spring AI Agent concepts (`AgentRun` events, `ResumeState`, interrupts, sessions). It is not ACP-specific, and it would serve a `ChatClientAgent` or a `GraphAgent` the same way.
-- Its natural home is Spring AI Agent, e.g. a `spring-ai-agent-a2a` module. The alternative is `spring-ai-a2a`, which today is `ChatClient`-centric and server-only. That choice is for the maintainers.
+- **Rescoped 2026-12-03 (3b).** The earlier premise was that Spring AI Agent has no remote-agent support. That held for the core jars, but `spring-ai-agent-a2a-client`/`-server`/`-test-support` 0.8.0 were published to Maven Central on 2026-12-02. They provide the `Agent` ↔ A2A mapping this item meant to build (`A2ARemoteAgent`, `ConvertingAgent`, `AgentExecutorAdapter`), so we reuse them. What is left is smaller and splits by project:
+  - **Spring AI Agent** (`spring-ai-agent-a2a-server`), for `AgentExecutorAdapter`:
+    - a hook to forward progress events as `working` status updates (today only `RunCompletedEvent` and `RunInterruptedEvent` are translated);
+    - running the agent with model streaming when the A2A call streams;
+    - a failure message with a reason (today `fail()` carries none);
+    - access to the caller (`RequestContext.getCallContext().getUser()`) from the agent's attributes.
+  - **Spring AI Agent** (`spring-ai-agent-a2a-client`): a per-call `ClientCallContext` (today `null`), so one `A2ARemoteAgent` can serve many users. We work around it by building the nodes per run.
+  - **spring-ai-a2a** (`MessageController`): serve the streaming methods (SSE), and pass the authenticated user instead of `UnauthenticatedUser`. That would let a host use its auto-configuration instead of the bridge's own controller.
+- The bridge's mapping is defined entirely by Spring AI Agent concepts (`AgentRun` events, interrupts, sessions). It is not ACP-specific, and it would serve a `ChatClientAgent` or a `GraphAgent` the same way.
 - Path:
-  1. Build it as `a2a-agent-bridge` here.
-  2. Prove it end to end with the hosts.
-  3. Propose it upstream with sdlc-agent as the reference user.
+  1. Build the gaps as `a2a-agent-bridge` here (3c).
+  2. Prove them end to end with the hosts.
+  3. Propose each upstream, with sdlc-agent as the reference user.
 
   The pipeline is not blocked on upstream review.
 
 ### G. `../acp-spring`: `AcpHarnessAgentEvent` codec
 
 - A versioned JSON encoding of `AcpHarnessAgentEvent` (tool call pending/running/finished, plan entries, usage, text) in the agent module.
-- It implements the bridge's `EventCodec` SPI. Until F lands, the agent module only ships a plain encoder/decoder, and the SPI adapter lives in `sdlc-host`.
+- It implements the bridge's `EventCodec` SPI: the host encodes into a status update's data part, and the orchestrator decodes from `A2ATaskUpdateEvent`. Until F lands, the agent module only ships a plain encoder/decoder, and the SPI adapter lives in `sdlc-host` (encode) and `sdlc-orchestrator` (decode).
 - Built in sdlc-host first (3d), then PR'd to acp-spring.
 
 ### H. `../agent-credential-broker`: hardening (not blocking)
@@ -431,14 +464,23 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - `application.yaml` with a `cloud` profile.
      - Flyway V1: runs, run_events, checkpoints.
      - A context-load test. It runs on H2 in PostgreSQL mode, because Docker isn't running locally; switch to Testcontainers when it is.
-   - 3b. Research and restructure:
-     - Read `spring-ai-a2a`, `spring-ai-agent-utils-a2a` and the a2a-java SDK they use (version, spec level). Record here what is reused and what the bridge builds.
-     - Check how a custom `Agent` emits events and supports resume in 0.8.0 (how `AcpHarnessAgent` does it).
-     - Split the repo into `a2a-agent-bridge`, `sdlc-host` and `sdlc-orchestrator`, moving 3a's code.
-   - 3c. `a2a-agent-bridge`:
-     - `RemoteA2aAgent` and `AgentA2aExecutor`;
-     - typed input and output; the `EventCodec` SPI; `contextId` sessions; cancel; bearer forwarding.
-     - Tests run an in-process A2A server against the client.
+   - ✅ 3b. Research and restructure (2026-12-03):
+     - Split into `a2a-agent-bridge`, `sdlc-host` and `sdlc-orchestrator` (D, Build). `./mvnw verify` is green with a context test per app.
+     - **A2A libraries.** What is reused and what the bridge builds is recorded under D, `a2a-agent-bridge`; the upstream follow-ups are in F.
+       - a2a-java `org.a2aproject.sdk` 1.4.0.Final implements A2A spec v1.0: JSON-RPC with ProtoJSON bodies, an `A2A-Version` header, and v0.3 compat modules. 1.5.1.Final is out, but we stay on 1.4.0.Final, the version `spring-ai-agent-a2a-*` 0.8.0 and `spring-ai-a2a` 0.4.0 are built on.
+       - Client: `Client.builder(card).withTransport(JSONRPCTransport.class, config)` plus consumers. Streaming is used only when both the client config and the card's capabilities allow it. `ClientCallInterceptor`s are added on the transport config; the SDK's `AuthInterceptor` applies only when the card declares security schemes.
+       - Server: `AgentExecutor.execute(RequestContext, AgentEmitter)`. The emitter has `submit`, `startWork`, `updateStatus(state, message)`, `addArtifact`, `complete`, `fail(message)`, `requiresInput` and `cancel`. `JSONRPCHandler.onMessageSendStream` returns a `Flow.Publisher` for SSE.
+       - Tests: `InProcessClientTransport` (test support) calls a `RequestHandler` directly, but skips serialization and interceptors. Bearer and SSE tests need a real server (`RANDOM_PORT`).
+     - **Events and resume in a custom `Agent`** (0.8.0, from `AcpHarnessAgent` and `A2ANativeRemoteAgent`):
+       - Extend `AbstractAgent<I, O>` and implement `execute(I, ExecutionContext)`.
+       - Publish with `context.getPipeline().publish(AgentEvent)`. `AcpHarnessAgent` publishes `ModelFrameEvent`s (deltas only when `context.isModelStreaming()`, then complete frames) and `AcpHarnessAgentEvent(path, runtimeId, event)` for everything else. It pulls the turn through a blocking iterator, so that events are published on the run's own thread and interrupting that thread (run cancel) cancels the turn.
+       - Interrupt: store what resume needs in `context.getStorage()` (a `SerializableStorage.Key`), invoke `TurnHook.onTurnProgress` so a checkpoint is taken, then throw `InteractionRequiredException(payload, runId, path)`.
+       - Resume: override `resume(ExecutionContext)`, call `context.restoreResumeState(ResumeState.class)` and read the answer with `context.consumeResumeValue(type)`. `AcpHarnessAgent` never interrupts and doesn't override `resume`: a checkpointed run restarts before its step (at least once).
+       - Attributes are `builder.attribute(key, ctx -> value)`, evaluated per context. Parallel branches run on other threads, so a value must come from the context (its run id), not from a `ThreadLocal`.
+   - 3c. `a2a-agent-bridge` (scope per D):
+     - server: `A2aJsonRpcController` (JSON-RPC + SSE, authenticated `User`), `A2aServerConfiguration`, `ProgressForwardingExecutor`, `A2aCallers`, the `EventCodec` SPI;
+     - client: `BearerForwarding` and `DataPartOutput`, used with `A2ARemoteAgent`;
+     - tests on a `RANDOM_PORT` server with a scripted `Agent`: typed round trip, streamed progress events, input-required and resume, cancel, the bearer reaching the server's `User`, a failure reason, and the open questions listed under D.
    - 3d. `sdlc-host`:
      - identity (resource server, broker client, `RunDelegations`);
      - `WorkspaceVolume` and `RunWorkspace`;
@@ -446,13 +488,14 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - `RolePools` and the role agents with `PRINCIPAL`; `agents/*.md`;
      - the `AcpHarnessAgentEvent` codec (G, local first);
      - coder commit and push;
-     - deployer `ArtifactBuilder`, `BitsController` and `Teardown`;
+     - the `sdlc-contract` module with the first records;
+     - deployer `ArtifactBuilder`, `BitsController` and `Teardown`, and `DELETE /runs/{runId}` on every host;
      - **first:** a `ScriptedAcpAgent` wire test, through the bridge, showing the coder's NAMED session is reused across turns with the same `contextId`.
    - 3e. Orchestrator identity and GitHub:
      - `oauth2Login`, `UserTokens` and token forwarding;
      - the broker client and grant pre-flight;
      - the GitHub client (issues, compare, PR).
-   - 3f. Orchestrator pipeline: records and the shared `contract`, `PipelineGraph` with remote nodes, `PipelineRunner`, `JdbcCheckpointStore`, instance pinning.
+   - 3f. Orchestrator pipeline: the remaining `sdlc-contract` records, `PipelineGraph` with per-run `A2ARemoteAgent` nodes, `PipelineRunner`, `JdbcCheckpointStore`, instance pinning.
    - 3g. Orchestrator `run`: `RunEventMapper` and the alerts, `RunRepository`, the SSE stream, `RunController`.
 4. Wire tests across the bridge, with `ScriptedAcpAgent` in in-process hosts. Cover:
    - the full graph including the review cycle (coder session reused, only findings sent);
@@ -472,7 +515,7 @@ All three use the same mock run data and avatar placeholders. The user picks one
 
 - **acp-spring:** `./mvnw -pl spring-ai-acp-harness-client test` plus the new env test. `./mvnw spring-javaformat:apply` is clean.
 - **sdlc-agent unit and wire tests:** `./mvnw test` at the root.
-  - Bridge tests: an in-process A2A server and client.
+  - Bridge tests: a real A2A server on a random port (SSE and interceptors need the wire), with the A2A client against it.
   - Graph tests: `ScriptedAcpAgent` behind in-process hosts. They assert the exact prompts per turn, the cycle bound (max 3), resume after interrupt, and `PRINCIPAL` on parallel branches.
 - **Live local run** (opt-in): the orchestrator and three hosts on different ports, against a scratch GitHub repo, with goose + codex installed locally and broker/Keycloak URLs. Confirm that:
   - the PR is opened by the user's account;

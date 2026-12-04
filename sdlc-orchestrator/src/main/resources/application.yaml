@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: sdlc-agent
+
+  datasource:
+    url: ${SDLC_DB_URL:jdbc:postgresql://localhost:5432/sdlc}
+    username: ${SDLC_DB_USER:sdlc}
+    password: ${SDLC_DB_PASSWORD:sdlc}
+
+  ai:
+    # Triage's chat model, OpenAI-compatible. The orchestrator runs no ACP agent, so acp-spring (and
+    # its TanzuAiEnvironmentPostProcessor, which reads the Tanzu AI Models binding on the hosts) is not
+    # on its classpath.
+    # TODO(3e): map the bound Tanzu AI Models service to spring.ai.openai.* (api_key, and the base URL
+    # one segment below api_base that the binding's config_url names), as the hosts' post-processor does.
+    openai:
+      api-key: ${OPENAI_API_KEY:unset}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+
+  mvc:
+    async:
+      # Run event streams (SSE) stay open for the whole run.
+      request-timeout: -1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+# Cloud Foundry (SPRING_PROFILES_ACTIVE=cloud).
+spring:
+  config:
+    activate:
+      on-profile: cloud
+  datasource:
+    # Boot flattens VCAP_SERVICES into vcap.services.<instance>.credentials.*.
+    # TODO(9): confirm the sdlc-db binding's credential keys.
+    url: ${vcap.services.sdlc-db.credentials.jdbcUrl}
+    username: ${vcap.services.sdlc-db.credentials.username:}
+    password: ${vcap.services.sdlc-db.credentials.password:}

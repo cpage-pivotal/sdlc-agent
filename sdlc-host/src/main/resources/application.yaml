@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: sdlc-host
+
+  autoconfigure:
+    exclude:
+      # One client for the whole app with a fixed workspace. The host builds one pool per run instead
+      # (agents.RolePools); agents.AgentRuntimes declares the runtimes it needs.
+      - org.springaicommunity.acp.harness.boot.AcpAutoConfiguration
+      - org.springaicommunity.acp.harness.boot.AcpWebFluxAutoConfiguration
+
+  ai:
+    acp:
+      harness:
+        # The template for every run's settings. agents.RolePools takes the provider, model, timeout,
+        # environment and runtime options from here; workspace, permissions and MCP servers are set per
+        # run. On Cloud Foundry acp-spring's TanzuAiEnvironmentPostProcessor fills provider.* and model
+        # from the bound Tanzu AI Models service.
+        timeout: 15m
+        model: ${ACP_MODEL:}
+        on-unsupported: warn
+        provider:
+          id: openai
+          api-type: openai
+          api-key: ${OPENAI_API_KEY:}
+          base-url: ${OPENAI_BASE_URL:}
+
+        # The agents get a fixed baseline (PATH, HOME, LANG, ...) plus their own runtime's variables,
+        # never this host's: no VCAP_SERVICES or broker URLs. A run's toolchain (JAVA_HOME, PATH, caches)
+        # reaches them through the run's tier-3 env block instead.
+        environment:
+          inherit: false
+
+        chat-model:
+          enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+# Off Cloud Foundry there is no bound model service, so default to an OpenAI model.
+spring:
+  config:
+    activate:
+      on-cloud-platform: none
+  ai:
+    acp:
+      harness:
+        model: ${ACP_MODEL:gpt-5.6-terra}

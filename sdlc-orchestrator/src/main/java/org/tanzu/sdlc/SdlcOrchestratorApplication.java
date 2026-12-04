@@ -10,14 +10,16 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
  * <p>
  * A Spring AI Agent graph drives ACP coding agents (goose for the coder and deployer,
  * codex for the reviewers) through triage, implementation, review, a dev deploy and a
- * human approval, then opens the pull request as the user who started the run.
+ * human approval, then opens the pull request as the user who started the run. The
+ * agents run on their own hosts ({@code sdlc-host}), which the graph's remote nodes reach
+ * over A2A with the user's token.
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan
-public class SdlcAgentApplication {
+public class SdlcOrchestratorApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(SdlcAgentApplication.class, args);
+		SpringApplication.run(SdlcOrchestratorApplication.class, args);
 	}
 
 }
