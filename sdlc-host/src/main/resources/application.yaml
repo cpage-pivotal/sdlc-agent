@@ -13,9 +13,9 @@ spring:
     acp:
       harness:
         # The template for every run's settings. agents.RolePools takes the provider, model, timeout,
-        # environment and runtime options from here; workspace, permissions and MCP servers are set per
-        # run. On Cloud Foundry acp-spring's TanzuAiEnvironmentPostProcessor fills provider.* and model
-        # from the bound Tanzu AI Models service.
+        # environment and runtime options from here; workspace, permissions, mode and MCP servers are set
+        # per run and role. On Cloud Foundry acp-spring's TanzuAiEnvironmentPostProcessor fills provider.*
+        # and model from the bound Tanzu AI Models service.
         timeout: 15m
         model: ${ACP_MODEL:}
         on-unsupported: warn
@@ -31,8 +31,42 @@ spring:
         environment:
           inherit: false
 
+        # ACP client terminals would get the narrowed JVM environment, not the run's env block. Off, goose
+        # and codex run commands in their own processes, which carry it.
+        terminal:
+          enabled: false
+
         chat-model:
           enabled: false
+
+sdlc:
+  host:
+    # coder | reviewer | deployer
+    role: ${SDLC_HOST_ROLE:coder}
+  identity:
+    issuer-uri: ${OIDC_ISSUER_URI:}
+    # Only tokens the orchestrator obtained (their azp) are accepted
+    orchestrator-client-id: ${SDLC_ORCHESTRATOR_CLIENT_ID:sdlc-agent}
+  workspace:
+    # A bound block-storage volume wins over this
+    root: ${SDLC_WORKSPACE_ROOT:runs}
+    min-free: 2GB
+    allowed-repositories: https://github.com/
+  runs:
+    max-runs: 4
+    idle-ttl: 12h
+  toolchain:
+    enabled: true
+    default-java: 21
+  deploy:
+    bits-base-url: ${SDLC_BITS_BASE_URL:http://localhost:${server.port:8080}}
+    cf-api-url: ${CF_API_URL:}
+    app-name-prefix: dev-
+
+broker:
+  base-url: ${BROKER_BASE_URL:}
+  tls:
+    allow-internal-hostname-mismatch: ${BROKER_TLS_ALLOW_INTERNAL_HOSTNAME_MISMATCH:false}
 
 management:
   endpoints:

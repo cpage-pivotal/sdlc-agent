@@ -18,6 +18,8 @@
     <modules>
         <!-- Generic Agent <-> A2A glue, no sdlc or ACP dependencies (PLAN.md work item F) -->
         <module>a2a-agent-bridge</module>
+        <!-- The typed records the orchestrator and the hosts exchange: plain records, no Spring -->
+        <module>sdlc-contract</module>
         <!-- The agent host: one codebase, three CF apps (sdlc-coder, sdlc-reviewer, sdlc-deployer) -->
         <module>sdlc-host</module>
         <!-- Graph, UI, persistence: the CF app sdlc-agent -->
@@ -62,6 +64,11 @@
             <dependency>
                 <groupId>org.tanzu</groupId>
                 <artifactId>a2a-agent-bridge</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.tanzu</groupId>
+                <artifactId>sdlc-contract</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

@@ -2,10 +2,14 @@ package org.tanzu.sdlc.host;
 
 import java.util.Map;
 
+import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
+import org.a2aproject.sdk.spec.AgentCard;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.acp.harness.boot.AcpProperties;
 import org.springaicommunity.acp.harness.client.AcpHarnessClient;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
+import org.tanzu.sdlc.host.agents.CoderAgent;
+import org.tanzu.sdlc.host.agents.RoleAgent;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,7 +17,7 @@ import org.springframework.context.ApplicationContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@SpringBootTest(properties = "sdlc.workspace.root=${java.io.tmpdir}/sdlc-host-application")
 class SdlcHostApplicationTests {
 
 	@Autowired
@@ -24,6 +28,14 @@ class SdlcHostApplicationTests {
 		Map<String, AcpHarnessRuntime> runtimes = context.getBeansOfType(AcpHarnessRuntime.class);
 		assertThat(runtimes.values()).extracting(AcpHarnessRuntime::id).containsExactlyInAnyOrder("goose", "codex");
 		assertThat(context.getBeanNamesForType(AcpHarnessClient.class)).isEmpty();
+	}
+
+	@Test
+	void servesTheCoderByDefaultWithTheBridgesExecutorAndCard() {
+		assertThat(context.getBean(RoleAgent.class).agent()).isInstanceOf(CoderAgent.class);
+		assertThat(context.getBean(AgentCard.class).name()).isEqualTo("sdlc-coder");
+		assertThat(context.getBean(AgentExecutor.class)).isNotNull();
+		assertThat(context.containsBean("bitsController")).isFalse();
 	}
 
 	@Test

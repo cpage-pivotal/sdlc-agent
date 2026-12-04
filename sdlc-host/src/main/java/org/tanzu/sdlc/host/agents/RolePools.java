@@ -1,0 +1,98 @@
+package org.tanzu.sdlc.host.agents;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.springaicommunity.acp.harness.boot.AcpProperties;
+import org.springaicommunity.acp.harness.client.AcpHarnessClientPool;
+import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
+import org.springaicommunity.acp.harness.config.McpServerSpec;
+import org.springaicommunity.acp.harness.config.RuntimeOptions;
+import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
+import org.springaicommunity.acp.harness.permission.PermissionPolicy;
+import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
+import org.tanzu.sdlc.host.toolchain.RunEnvironment;
+
+/**
+ * Builds the agents' pool of a run: the bound harness properties are the template
+ * (provider, model, timeout, environment policy, pool size, runtime options), narrowed
+ * per run and role:
+ * <ul>
+ * <li>the workspace is the run's clone, and the runtime's home is the run's own;</li>
+ * <li>the run's toolchain environment is merged into the runtime's tier-3 {@code env}
+ * block, which every adapter applies last;</li>
+ * <li>the role decides the MCP servers (the broker supplies their URL and the user's
+ * credential), the mode and the permission policy;</li>
+ * <li>sessions live as long as the run may stay idle, so the coder's session survives
+ * the wait for an approval.</li>
+ * </ul>
+ */
+public final class RolePools {
+
+	private final HostRole role;
+
+	private final AcpHarnessRuntime runtime;
+
+	private final AcpProperties template;
+
+	private final AgentConnector connector;
+
+	public RolePools(HostRole role, AcpHarnessRuntime runtime, AcpProperties template, AgentConnector connector) {
+		this.role = role;
+		this.runtime = runtime;
+		this.template = template;
+		this.connector = connector;
+	}
+
+	/**
+	 * A pool for one run. Its connection starts on the first turn.
+	 */
+	public AcpHarnessClientPool create(Path workspace, Path runtimeHome, RunEnvironment environment,
+			McpCredentialsProvider credentials, Duration sessionTtl) {
+		AcpHarnessSettings settings = settings(workspace, runtimeHome, environment, credentials, sessionTtl);
+		return new AcpHarnessClientPool(this.runtime.id(), settings,
+				() -> this.connector.connect(this.runtime, settings), this.runtime.mcpScope());
+	}
+
+	AcpHarnessSettings settings(Path workspace, Path runtimeHome, RunEnvironment environment,
+			McpCredentialsProvider credentials, Duration sessionTtl) {
+		AcpProperties t = this.template;
+		return AcpHarnessSettings.builder(this.runtime.id(), workspace.toAbsolutePath())
+			.runtimeHome(runtimeHome)
+			.timeout(t.timeout())
+			.model(t.model())
+			.provider(t.toProviderSpec())
+			.mode((this.role.mode() != null) ? this.role.mode() : t.mode())
+			.mcpServers(this.role.mcpServers().stream().<McpServerSpec>map(n -> McpServerSpec.Http.provided(n, Map.of())).toList())
+			.skills(t.toSkillSpecs())
+			.mcp(t.toMcpSettings().withCredentials(credentials))
+			.permissions(this.role.autoApprove() ? PermissionPolicy.autoApprove() : PermissionPolicy.deny())
+			.filesystem(t.toFileSystemAccess())
+			.terminal(t.toTerminalAccess())
+			.environment(t.toEnvironmentSettings())
+			.onUnsupported(t.onUnsupported())
+			.sessionTtl(sessionTtl)
+			.pool(t.toPoolSettings())
+			.protocol(t.toProtocolSettings())
+			.runtimeOptions(runtimeOptions(environment))
+			.build();
+	}
+
+	/**
+	 * The template's options for the runtime, with the run's environment added to their
+	 * {@code env} block.
+	 */
+	private RuntimeOptions runtimeOptions(RunEnvironment environment) {
+		Map<String, Object> options = new HashMap<>(this.template.runtimes().getOrDefault(this.runtime.id(), Map.of()));
+		Map<String, String> env = new LinkedHashMap<>(RuntimeOptions.of(options).textSection("env"));
+		env.putAll(environment.values());
+		if (!env.isEmpty()) {
+			options.put("env", env);
+		}
+		return RuntimeOptions.of(options);
+	}
+
+}

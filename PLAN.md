@@ -294,6 +294,78 @@ Original scope:
 - **Verified in 3c** (status above): two tasks of one `contextId` run at the same time; `ClientCallInterceptor`s apply on the streaming path. Still to do in 3f: `A2ANativeRemoteAgent`'s default timeout is 5 min, so set it per host above the harness turn timeout (15 min) plus clone and build time.
 
 **`sdlc-host`** packages, under `org.tanzu.sdlc.host`:
+
+**Status (2026-12-03):** built in 3d. One app, three roles (`sdlc.host.role` = `coder` | `reviewer` | `deployer`, from `SDLC_HOST_ROLE`). As built:
+- `identity`:
+  - `HostSecurity`: a stateless resource server. Permitted without a bearer: the card path, `/bits/*`, `/actuator/health/**`, and `ASYNC`/`ERROR` dispatches. The decoder is lazy (`SupplierJwtDecoder` over `withIssuerLocation`) and validates the issuer and `AuthorizedParty` (`azp` = `sdlc.identity.orchestrator-client-id`).
+  - `RunUser` (sub, display name, email, the bearer) is taken from the A2A caller.
+  - The broker client was ported from spring-ai-acp-chat as `CredentialBroker`/`HttpCredentialBroker`/`InstanceIdentitySSLContextFactory`, and is active when `broker.base-url` is set.
+  - `RunDelegations` caches one delegation per (run, user) and refreshes it 2 min before it expires. `user_delegation_required` becomes a `TaskFailedException` that carries the grant URL. Without a broker there is no credential: git is anonymous and MCP calls go out without credentials (local runs, tests). `BrokerMcpCredentials` is the per-run `McpCredentialsProvider`.
+- `workspace`:
+  - `WorkspaceVolume`: root comes from `VCAP_SERVICES` `block-storage[].volume_mounts[].container_dir`, then `sdlc.workspace.root`, then `./runs`. It holds `runs/<runId>` (the id is validated, so it can't name another directory) and `cache/`.
+  - `RunWorkspace` (JGit) does `openBranch` (it continues `origin/<branch>` if the branch was pushed already), `checkout(sha)` (reset and clean), `commitAndPush` (as the user, `--no-verify`, unsigned, `HEAD:refs/heads/<branch>`), `diff(base, max)` from the merge base, and `head`.
+  - `NoHooksFs` keeps a clone's hooks from running.
+  - `GitRemotes` allows only clone URLs under `sdlc.workspace.allowed-repositories` (default `https://github.com/`): no userinfo, query or `..`. Tokens stay in memory and are never written to `.git/config`.
+- `toolchain`:
+  - The pieces are as planned: `ToolchainRequirements`, `NodeVersions` (npm ranges, `lts/*`, `lts/<name>`, `node`), `Toolchains` (`ReentrantLock` + `FileLock`, SHA-256, `tar -xzf` into a staging directory, then an atomic move, and macOS `Contents/Home`), `PublicToolchainSource` (Adoptium, nodejs.org) and `RunEnvironment`.
+  - `RunToolchains.prepare(repo)` is what the turns call. It fails a task as `toolchain_unavailable`, and `sdlc.toolchain.enabled=false` turns it off.
+- `run` (a new package; the plan had these pieces under `a2a`):
+  - `HostRuns`/`HostRun`: each run has its owner, its workspace, its lazily built pool and agents, and its toolchain environment. A run belongs to its first user, and anyone else gets `run_owned_by_another_user`. An idle sweeper (`sdlc.runs.idle-ttl`, 12 h) releases idle runs and orphan directories.
+  - `RunCapacity` (`sdlc.runs.max-runs`, plus the volume's `min-free`) fails a task with `capacity`.
+  - `RunController` serves `DELETE /runs/{runId}?repo=`: 403 for anyone but the owner. Otherwise it runs every `RunCleanup` (the deployer's `Teardown`), releases the pools, delegations and workspace, then answers 204.
+- `agents`:
+  - `HostRole` gives each role its runtime, mode, permissions, broker systems, MCP servers and whether it needs toolchains:
+    - coder: goose, auto-approve, `github`;
+    - reviewer: codex, mode `plan`, deny, `github`;
+    - deployer: goose, auto-approve, `github` + `cloud-foundry`, MCP `cloud-foundry`.
+  - `RolePools` maps the `AcpProperties` template plus the role onto a per-run `AcpHarnessClientPool`. The run's env is merged into the template's `runtimes.<id>.env` block. `AgentConnector` is the seam that tests swap.
+  - `RunTurns` frames each turn:
+    - `begin` takes the caller, opens or joins the run, checks capacity, and gets credentials;
+    - `ask` runs a NAMED `AcpHarnessAgent<String, O>` with `PRINCIPAL` = the caller, the instructions from `agents/<name>.md`, and typed output. It says whether the session is **continuing**: the run's pool already has a session named `<agent>.…`.
+  - `CoderAgent` (`ImplementRequest` → `ChangeSummary`) works on branch `sdlc/<runId>`. A new session gets the plan (with the feedback, if any); a continuing one gets only the feedback. The host commits as the user with the agent's `commitMessage`, plus `Co-authored-by: sdlc-coder` and `Sdlc-Run: <runId>`.
+  - `ReviewerAgent` (`ReviewRequest` → `ReviewReport`) delegates to `security-reviewer` or `style-reviewer`, each its own session. **Change:** the host checks out the SHA and puts the JGit diff against the base (up to 120k chars) in the prompt, since a reviewer in plan mode with every permission denied can't run `git diff`.
+- `a2a`: `HostA2aConfiguration` sets up:
+  - `ProgressForwardingExecutor(ConvertingAgent(role agent))` with `EventCodec.of(ModelFrameCodec, AcpHarnessEventCodec)`;
+  - `HostFailures`: an ACP capacity error becomes `capacity`, a busy session `session_busy`;
+  - the card: `sdlc-<role>`, streaming, JSON in and out, one skill, a `bearer` JWT scheme, interface `/a2a`.
+- `progress`: `AcpHarnessEventCodec` (work item G, local first) is versioned (`v: 1`) and carries `runtime`. It encodes `acp.tool-call.started` / `.updated`, `acp.plan`, `acp.usage` and `acp.mode`. A tool call's content (diffs, terminal output) isn't forwarded. Text travels as model frames.
+- `deploy` (only when `sdlc.host.role=deployer`):
+  - `ArtifactBuilder`: `./mvnw -B -DskipTests package`, or `./gradlew --no-daemon -x test bootJar|assemble`, with the run's `RunEnvironment`. It picks the largest jar that isn't `-plain`/`-sources`/`-javadoc`/`-tests`. Anything else is zipped as source, without `.git`, `node_modules` or build output. A build failure, or a missing wrapper, is a `DeployResult` with the log's tail, not a task failure.
+  - `BitsTokens` + `BitsController` serve `GET /bits/<token>` once, before it expires (`sdlc.deploy.bits-ttl`, 30 min). The token is revoked when the turn ends. The URL is built from `sdlc.deploy.bits-base-url` (`SDLC_BITS_BASE_URL`, the internal route).
+  - `DeployerAgent` gives one goose turn: decide whether the app is deployable; if so, `pushApplicationFromSource` named `DevApps.name` = `dev-<repo, ≤20>-<runId, ≤12>`, lower case (shortened so random routes stay under DNS limits).
+  - `Teardown` deletes that app through the CF v3 API with the user's `cloud-foundry` delegation. With no `sdlc.deploy.cf-api-url` (`CF_API_URL`), it only logs.
+- `sdlc-contract` (a new module; records only, jspecify): `Repo`, `Plan`, `ImplementRequest`, `ReviewFeedback`, `ChangeSummary`, `ReviewKind`, `ReviewRequest`, `Severity` (`blocking()` = HIGH or worse), `Finding`, `ReviewReport`, `DeployRequest` and `DeployResult`. `ReviewVerdict`, `ApprovalPacket` and `ApprovalDecision` are orchestrator-side and come in 3f.
+- Config: `application.yaml` disables client terminals and sets `environment.inherit: false`.
+- Tests (58 in the host, 5 in the contract):
+  - **`CoderSessionWireTests`** uses `A2ARemoteAgent` with `BearerForwarding`, a RANDOM_PORT host, a `ScriptedAcpAgent` (`@TestBean AgentConnector`), a test `JwtDecoder` and a bare git origin. It shows:
+    - two turns with one `contextId` use one agent process and one ACP session, and the second prompt holds only the feedback;
+    - the session's principal is the user;
+    - the commit is the user's, with the co-author;
+    - the branch is on the origin;
+    - the text deltas and the tool call reach the client;
+    - another user is refused;
+    - `DELETE` works for the owner only;
+    - a disallowed repository is refused before any agent starts;
+    - the card is as described.
+  - Unit tests:
+    - codec round trip through JSON;
+    - `ToolchainRequirements`, with sample repos for Maven, Gradle (Kotlin and Groovy), version files and Node;
+    - `NodeVersions`;
+    - `Toolchains` with a fake source and archives built in the test: installs once (also under concurrency), macOS home, a SHA mismatch leaves nothing behind;
+    - `RunWorkspace` (push, continue a pushed branch, checkout and diff, no hooks), `WorkspaceVolume`, `GitRemotes`;
+    - `AuthorizedParty`;
+    - `ArtifactBuilder` with fake wrappers;
+    - `BitsTokens`, `DevApps`;
+    - `RolePools` (reviewer settings);
+    - deployer context: one-time `/bits` without a bearer.
+- Not covered by tests yet (3g's end-to-end run):
+  - the reviewer and deployer turns on the wire;
+  - `HttpCredentialBroker` against the broker;
+  - `PublicToolchainSource` against Adoptium and nodejs.org;
+  - `Teardown` against CF.
+- Found along the way:
+  - Boot 4 has no `RestClient.Builder` bean without the restclient starter, so `Teardown` falls back to `RestClient.builder()`.
+  - The coder's first turn pushes the branch even when the agent changed nothing, so the reviewers always have a SHA.
 - `identity`:
   - resource server (Keycloak issuer, `azp` = orchestrator client);
   - broker client, ported from `spring-ai-acp-chat/.../broker/`: `HttpCredentialBroker`, `InstanceIdentitySSLContextFactory`, `BrokerMcpCredentialsProvider`;
@@ -470,6 +542,7 @@ All three use the same mock run data and avatar placeholders. The user picks one
 - A versioned JSON encoding of `AcpHarnessAgentEvent` (tool call pending/running/finished, plan entries, usage, text) in the agent module.
 - It implements the bridge's `EventCodec` SPI: the host encodes into a status update's data part, and the orchestrator decodes from `A2ATaskUpdateEvent`. Until F lands, the agent module only ships a plain encoder/decoder, and the SPI adapter lives in `sdlc-host` (encode) and `sdlc-orchestrator` (decode).
 - Built in sdlc-host first (3d), then PR'd to acp-spring.
+- **Status (2026-12-03):** built in 3d as `org.tanzu.sdlc.host.progress.AcpHarnessEventCodec`. It implements the bridge's `EventCodec` directly, since the bridge already exists, so the orchestrator can use the same class to decode. Its wire format is documented in its Javadoc. The acp-spring PR is still to do.
 
 ### H. `../agent-credential-broker`: hardening (not blocking)
 
@@ -506,7 +579,7 @@ All three use the same mock run data and avatar placeholders. The user picks one
      - server: `A2aJsonRpcController` (JSON-RPC + SSE, authenticated `User`), `A2aServerConfiguration`, `ProgressForwardingExecutor`, `A2aCallers`, the `EventCodec` SPI;
      - client: `BearerForwarding` and `DataPartOutput`, used with `A2ARemoteAgent`;
      - tests on a `RANDOM_PORT` server with a scripted `Agent`: typed round trip, streamed progress events, input-required and resume, cancel, the bearer reaching the server's `User`, a failure reason, and the open questions listed under D.
-   - 3d. `sdlc-host`:
+   - ✅ 3d. `sdlc-host` (2026-12-03; as built under D, `sdlc-host`). `./mvnw verify` green: 58 host tests, 5 contract tests, plus the bridge's and the orchestrator's. Scope was:
      - identity (resource server, broker client, `RunDelegations`);
      - `WorkspaceVolume` and `RunWorkspace`;
      - `toolchain`: `ToolchainRequirements`, `Toolchains` and `RunEnvironment`. Tests use a fake download source and a sample repo per build tool;

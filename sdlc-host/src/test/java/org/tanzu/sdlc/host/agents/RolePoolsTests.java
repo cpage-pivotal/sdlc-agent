@@ -1,0 +1,57 @@
+package org.tanzu.sdlc.host.agents;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+import com.agentclientprotocol.sdk.spec.AcpSchema;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
+import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
+import org.tanzu.sdlc.host.toolchain.RunEnvironment;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * A reviewer's run settings: codex, in plan mode, every permission denied, and the run's
+ * toolchain in its environment block.
+ */
+@SpringBootTest(properties = { "sdlc.host.role=reviewer", "spring.ai.acp.harness.runtimes.codex.env.LANG=C.UTF-8",
+		"sdlc.workspace.root=${java.io.tmpdir}/sdlc-host-role-pools" })
+class RolePoolsTests {
+
+	@Autowired
+	RolePools pools;
+
+	@TempDir
+	Path run;
+
+	@Test
+	void mapsTheTemplateAndTheRoleOntoARunsSettings() {
+		AcpHarnessSettings settings = this.pools.settings(this.run, this.run.resolve("home"),
+				new RunEnvironment(Map.of("JAVA_HOME", "/cache/jdks/21")), McpCredentialsProvider.none(),
+				Duration.ofHours(12));
+
+		assertThat(settings.runtime()).isEqualTo("codex");
+		assertThat(settings.workspace()).isEqualTo(this.run.toAbsolutePath());
+		assertThat(settings.runtimeHome()).isEqualTo(this.run.resolve("home"));
+		assertThat(settings.mode()).isEqualTo("plan");
+		List<AcpSchema.PermissionOption> options = List.of(
+				new AcpSchema.PermissionOption("allow", "Allow", AcpSchema.PermissionOptionKind.ALLOW_ONCE),
+				new AcpSchema.PermissionOption("reject", "Reject", AcpSchema.PermissionOptionKind.REJECT_ONCE));
+		AcpSchema.PermissionOption decision = settings.permissions().decide("shell", options);
+		assertThat((decision != null) ? decision.kind() : null).isNotEqualTo(AcpSchema.PermissionOptionKind.ALLOW_ONCE);
+		assertThat(settings.timeout()).hasMinutes(15);
+		assertThat(settings.sessionTtl()).hasHours(12);
+		assertThat(settings.mcpServers()).isEmpty();
+		assertThat(settings.runtimeOptions().textSection("env")).containsEntry("JAVA_HOME", "/cache/jdks/21")
+			.containsEntry("LANG", "C.UTF-8");
+	}
+
+}

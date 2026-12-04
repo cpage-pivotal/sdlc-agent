@@ -33,10 +33,14 @@
             <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
         </dependency>
 
-        <!-- The role's agents, exposed over A2A -->
+        <!-- The role's agents, exposed over A2A, taking and answering the pipeline's typed records -->
         <dependency>
             <groupId>org.tanzu</groupId>
             <artifactId>a2a-agent-bridge</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.tanzu</groupId>
+            <artifactId>sdlc-contract</artifactId>
         </dependency>
 
         <!--
