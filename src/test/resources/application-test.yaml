@@ -1,0 +1,6 @@
+spring:
+  datasource:
+    # Stands in for Postgres until Docker is available locally (then: Testcontainers).
+    url: jdbc:h2:mem:sdlc;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""

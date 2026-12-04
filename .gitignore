@@ -1,0 +1,25 @@
+# Secrets and credentials
+/vars.yaml
+
+# Maven build output
+/target/
+
+# Node.js / Angular artifacts
+src/main/frontend/node_modules/
+src/main/frontend/dist/
+src/main/frontend/.angular/
+
+# Run workspaces when run locally (sdlc.workspace.root)
+/runs/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Logs
+*.log
+
+# playwright-cli session data
+.playwright-cli/

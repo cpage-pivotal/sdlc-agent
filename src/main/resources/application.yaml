@@ -1,0 +1,81 @@
+spring:
+  application:
+    name: sdlc-agent
+
+  autoconfigure:
+    exclude:
+      # One client for the whole app with a fixed workspace. The pipeline builds one pool per run and
+      # role instead (agents.RolePools); agents.AgentRuntimes declares the runtimes it needs.
+      - org.springaicommunity.acp.harness.boot.AcpAutoConfiguration
+      - org.springaicommunity.acp.harness.boot.AcpWebFluxAutoConfiguration
+
+  datasource:
+    url: ${SDLC_DB_URL:jdbc:postgresql://localhost:5432/sdlc}
+    username: ${SDLC_DB_USER:sdlc}
+    password: ${SDLC_DB_PASSWORD:sdlc}
+
+  ai:
+    # Triage's chat model: the same OpenAI-compatible endpoint the agents use. On Cloud Foundry
+    # acp-spring's TanzuAiEnvironmentPostProcessor turns a bound Tanzu AI Models service into
+    # spring.ai.acp.harness.provider.*, so one binding serves both.
+    # TODO(3e): confirm the binding's /openai base URL suits Spring AI's OpenAI client (path, /v1).
+    openai:
+      api-key: ${spring.ai.acp.harness.provider.api-key:${OPENAI_API_KEY:unset}}
+      base-url: ${spring.ai.acp.harness.provider.base-url:${OPENAI_BASE_URL:https://api.openai.com}}
+
+    acp:
+      harness:
+        # The template for every role's settings. agents.RolePools takes the provider, model,
+        # timeout, environment and runtime options from here; workspace, permissions and MCP servers
+        # are set per run and role.
+        timeout: 15m
+        model: ${ACP_MODEL:}
+        on-unsupported: warn
+        provider:
+          id: openai
+          api-type: openai
+          api-key: ${OPENAI_API_KEY:}
+          base-url: ${OPENAI_BASE_URL:}
+
+        # The agents get a fixed baseline (PATH, HOME, LANG, ...) plus their own runtime's variables,
+        # never this app's: no VCAP_SERVICES, OIDC client secret or broker URLs.
+        environment:
+          inherit: false
+
+        chat-model:
+          enabled: false
+
+  mvc:
+    async:
+      # Run event streams (SSE) stay open for the whole run.
+      request-timeout: -1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+# Off Cloud Foundry there is no bound model service, so default to an OpenAI model.
+spring:
+  config:
+    activate:
+      on-cloud-platform: none
+  ai:
+    acp:
+      harness:
+        model: ${ACP_MODEL:gpt-5.6-terra}
+
+---
+# Cloud Foundry (SPRING_PROFILES_ACTIVE=cloud).
+spring:
+  config:
+    activate:
+      on-profile: cloud
+  datasource:
+    # Boot flattens VCAP_SERVICES into vcap.services.<instance>.credentials.*.
+    # TODO(9): confirm the sdlc-db binding's credential keys.
+    url: ${vcap.services.sdlc-db.credentials.jdbcUrl}
+    username: ${vcap.services.sdlc-db.credentials.username:}
+    password: ${vcap.services.sdlc-db.credentials.password:}
