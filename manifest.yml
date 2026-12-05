@@ -45,6 +45,9 @@ applications:
       BROKER_TLS_ALLOW_INTERNAL_HOSTNAME_MISMATCH: "true"
       OIDC_CLIENT_ID: ((oidc-client-id))
       OIDC_CLIENT_SECRET: ((oidc-client-secret))
+      # offline_access: a run waiting for approval outlasts Keycloak's SSO session (30 min idle), which a plain
+      # refresh token is bound to. The client must have the offline_access scope, or sign-in fails (invalid_scope).
+      SDLC_IDENTITY_SCOPES: openid,profile,email,offline_access
       BROKER_PUBLIC_URL: https://agent-credential-broker.((apps-domain))
       SPRING_AI_OPENAI_CHAT_MODEL: nvidia/Qwen3.8-Flash-Next-NVFP4
       # C2C TLS: Envoy on 61443 with each host's instance identity

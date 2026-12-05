@@ -452,7 +452,7 @@ Original scope:
 - Found along the way:
   - The broker's `GET /api/credentials/status` needs only a delegation, not mTLS, and reports `connected` from the grant alone (a stored token that can no longer be refreshed still shows as connected). Its `user_delegation_required` answer carries a relative `/grants`; both apps resolve it against `broker.public-url`.
   - The pre-flight's delegation covers `cloud-foundry` too, so the orchestrator holds one it never asks a credential with. The broker has no grant-status call by user token; a per-agent system policy (H) would let this become a status-only delegation.
-  - Keycloak's refresh token is bound to the SSO session (idle 30 min by default). A run stage that outlasts it without a call (a long coder turn) makes the next call fail with `sign_in_required`. If that shows up, add `offline_access` to `sdlc.identity.scopes` (the realm must allow it).
+  - Keycloak's refresh token is bound to the SSO session (idle 30 min by default). A run stage that outlasts it without a call (a long coder turn) makes the next call fail with `sign_in_required`. **Seen 2026-12-05:** a run waiting at approval lost its owner's tokens (the refresh was refused, so `UserTokens` forgot them), while the browser session lived on: "Approve and open the PR" answered 401 "Sign in again: there is no session for you here". Fixed by asking for `offline_access` in the manifest (`SDLC_IDENTITY_SCOPES`); each sign-in logs whether it was granted (`OfflineAccessCheck`), and Keycloak refuses the sign-in (`invalid_scope`) if the client lacks the scope. Also: `/auth/status` counts a session without tokens as signed out, so the UI signs in again on load, and the approval page answers a 401 with a sign-in link.
   - Tokens are in memory (`InMemoryOAuth2AuthorizedClientService`): after an orchestrator restart, a run goes on only once its user has signed in again. **Decided in 3f: checkpointed runs wait for that.** A run only goes on when its owner resumes (approves) or retries it, which needs them signed in anyway, so no refresh tokens are kept at rest.
   - `OIDC_CLIENT_ID` must equal the hosts' `SDLC_ORCHESTRATOR_CLIENT_ID` (both default to `sdlc-agent`).
   - The Tanzu AI Models → `spring.ai.openai.*` mapping (a TODO marked 3e in `application.yaml`) moved to 3f, with triage, its only user. Done: `triage.TanzuAiModels`.
@@ -707,7 +707,9 @@ All three use the same mock run data and the cast's real avatars. The user picks
 
   The pipeline is not blocked on upstream review.
 - **Filed (2026-12-05)** from the `cepage` account, as drafted in `tools/upstream/spring-ai-agent-a2a.md`, one issue per section, checked against each project's `main` that day (nothing has changed in spring-ai-agent's A2A modules since 0.8.0):
-  1. spring-ai-agent#29, bug: `A2ANativeRemoteAgent` waits out its timeout when a streamed call fails (fix: pass an error handler); a PR is offered.
+  1. spring-ai-agent#29, bug: `A2ANativeRemoteAgent` waits out its timeout when a streamed call fails (fix: pass an error handler).
+     - **PR spring-ai-agent#32** (2026-12-05, from the fork `cepage/spring-ai-agent`, branch `streamed-call-failure`, `e68d687`; local clone `~/Projects/goose/spring-ai-agent`, remote `fork`). The handler fails the response with a `RunException`, and still calls a handler set through `configureClient(..)`, which an explicit handler would otherwise replace. Test: a server whose stream fails before any event; the run (5 min timeout) must fail within 10 s, and it times out without the fix. `./mvnw clean install`: 601 tests, 1 skipped (already `@Disabled`). DCO passes.
+     - The commit is signed and verified with `~/.ssh/id_ed25519_cepage`, a signing key on `cepage` only (GitHub lets a key sign for one account, and `~/.ssh/id_ed25519` is `cpage-pivotal`'s); the clone sets it as `user.signingkey`. Pushes to the fork go as `cepage` (credential helper with `gh auth token -u cepage`).
   2. spring-ai-agent#30, proposal: forward progress from `AgentExecutorAdapter` (codec SPI, batching, a progress marker, nothing after cancel, progress kept out of history and out of the client's conversation).
   3. spring-ai-agent#31, proposal: the caller on both sides (per-call `ClientCallContext`; the server's `User` reachable from an attribute on any thread).
   4. spring-ai-a2a#26: the authenticated user in `MessageController`. Streaming is already tracked there (#14, open PRs #15 and #16), so the issue points to it instead.
@@ -866,7 +868,7 @@ All three use the same mock run data and the cast's real avatars. The user picks
      - Only if it does: set `GOOSE_CONTEXT_LIMIT` (and the threshold) in the coder's and deployer's `env`, or restate the plan in each round's prompt.
 10. Upstream: G (acp-spring PR), then F (proposal to Spring AI Agent). H when convenient.
     - ✅ G: PR #53 merged (2026-12-05, `7e2f89d`); sdlc-host delegates to it (see G).
-    - F: filed 2026-12-05 as spring-ai-agent#29, #30, #31 and spring-ai-a2a#26 (see F). Next: answer the review, and send the #29 PR if they want it.
+    - F: filed 2026-12-05 as spring-ai-agent#29, #30, #31 and spring-ai-a2a#26, and the fix for #29 as spring-ai-agent#32 (see F). Next: answer the reviews.
 
 ## Verification
 

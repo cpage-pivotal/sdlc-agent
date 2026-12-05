@@ -93,11 +93,11 @@ class IdentityConfiguration {
 
 	/**
 	 * Where sign-in stores a user's tokens: by principal name, so that {@link UserTokens}
-	 * finds them outside the request.
+	 * finds them outside the request. Each sign-in logs whether offline access was granted.
 	 */
 	@Bean
 	OAuth2AuthorizedClientRepository authorizedClientRepository(OAuth2AuthorizedClientService clients) {
-		return new AuthenticatedPrincipalOAuth2AuthorizedClientRepository(clients);
+		return new OfflineAccessCheck(new AuthenticatedPrincipalOAuth2AuthorizedClientRepository(clients));
 	}
 
 	@Bean

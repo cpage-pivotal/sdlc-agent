@@ -18,7 +18,7 @@ import { Cast } from '../cast/cast';
 import { VoiceAlerts } from '../cast/voice-alerts';
 import { RunsApi } from '../runs/runs-api';
 import { ApprovalView, Comparison, DecisionKind, issueNumber } from '../runs/run.models';
-import { Problem, problemOf } from '../shared/problem';
+import { Problem, describeCode, problemOf } from '../shared/problem';
 import { RunStore } from '../theater/run-store';
 import { chain, findingRows, loops } from './approval-story';
 import { DiffViewer } from './diff-viewer';
@@ -61,6 +61,8 @@ export class ApprovalPage implements OnInit {
   protected readonly comment = signal('');
   protected readonly deciding = signal<DecisionKind | null>(null);
   protected readonly decisionProblem = signal<string | null>(null);
+  /** Where to sign in again, when the decision was refused for want of a sign-in. */
+  protected readonly decisionSignIn = signal<string | null>(null);
 
   protected readonly names = (actor: string) => this.cast.name(actor as never);
 
@@ -155,11 +157,19 @@ export class ApprovalPage implements OnInit {
     }
     this.deciding.set(kind);
     this.decisionProblem.set(null);
+    this.decisionSignIn.set(null);
     this.api.decide(this.id(), kind, comment).subscribe({
       next: () => this.router.navigate(['/runs', this.id()]),
       error: (error) => {
         this.deciding.set(null);
-        this.decisionProblem.set(problemOf(error).detail);
+        const problem = problemOf(error);
+        if (problem.status === 401) {
+          // The run still waits for the decision: sign in, then decide again
+          this.decisionProblem.set(describeCode('sign_in_required'));
+          this.decisionSignIn.set(problem.loginUrl ?? '/oauth2/authorization/sso');
+          return;
+        }
+        this.decisionProblem.set(problem.detail);
       },
     });
   }

@@ -1,17 +1,20 @@
 package org.tanzu.sdlc.identity;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -48,8 +51,16 @@ class IdentityWebTests {
 	@Autowired
 	MockMvc mvc;
 
+	@Autowired
+	OAuth2AuthorizedClientService clients;
+
 	static ClientRegistrationRepository clientRegistrations() {
 		return TestIdentity.registrations();
+	}
+
+	@AfterEach
+	void forgetTokens() {
+		this.clients.removeAuthorizedClient(OidcRegistration.REGISTRATION_ID, "u-ada");
 	}
 
 	@Test
@@ -85,6 +96,7 @@ class IdentityWebTests {
 
 	@Test
 	void authStatusNamesTheUserByTheirSubject() throws Exception {
+		adaHasTokens();
 		this.mvc.perform(get("/auth/status").with(ada()))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.authenticated").value(true))
@@ -97,7 +109,19 @@ class IdentityWebTests {
 	}
 
 	@Test
+	void aSessionWhoseTokensAreGoneIsNoSignIn() throws Exception {
+		// The issuer refused a refresh, and the tokens were forgotten: the API would refuse
+		this.mvc.perform(get("/auth/status").with(ada()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.authenticated").value(false))
+			.andExpect(jsonPath("$.user").doesNotExist())
+			.andExpect(jsonPath("$.logoutForm").doesNotExist())
+			.andExpect(jsonPath("$.loginUrl").value("/oauth2/authorization/sso"));
+	}
+
+	@Test
 	void theSignOutFormFromAuthStatusSignsOut() throws Exception {
+		adaHasTokens();
 		MvcResult status = this.mvc.perform(get("/auth/status").with(ada())).andReturn();
 		Cookie cookie = status.getResponse().getCookie("XSRF-TOKEN");
 		String token = JsonPath.read(status.getResponse().getContentAsString(), "$.logoutForm.token");
@@ -151,6 +175,10 @@ class IdentityWebTests {
 	@Test
 	void healthNeedsNoSession() throws Exception {
 		this.mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+	}
+
+	private void adaHasTokens() {
+		TestIdentity.signIn(this.clients, "u-ada", "token-ada", Duration.ofMinutes(5));
 	}
 
 	private static RequestPostProcessor ada() {

@@ -197,7 +197,12 @@
             </button>
           </div>
           @if (decisionProblem(); as message) {
-            <p class="sf-banner error" role="alert">{{ message }}</p>
+            <p class="sf-banner error" role="alert">
+              <span>{{ message }}</span>
+              @if (decisionSignIn(); as signInUrl) {
+                <a [href]="signInUrl">Sign in again</a>
+              }
+            </p>
           }
         </section>
       </div>
