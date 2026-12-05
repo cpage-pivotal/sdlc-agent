@@ -40,11 +40,15 @@ class AgentsConfiguration {
 	@Bean
 	RolePools rolePools(HostProperties host, List<AcpHarnessRuntime> runtimes, AcpProperties template,
 			SkillsProperties skills, AgentConnector connector) {
-		String id = host.role().runtimeId();
+		String id = host.runtimeId();
 		AcpHarnessRuntime runtime = runtimes.stream()
 			.filter(r -> r.id().equals(id))
 			.findFirst()
 			.orElseThrow(() -> new IllegalStateException("No ACP runtime '" + id + "' for role " + host.role()));
+		if (!id.equals(host.role().runtimeId())) {
+			logger.info("The " + host.role().appName() + " agents run on " + id + " (sdlc.host.runtime), not "
+					+ host.role().runtimeId());
+		}
 		return new RolePools(host.role(), runtime, template, roleSkills(host.role(), skills, template), connector);
 	}
 
