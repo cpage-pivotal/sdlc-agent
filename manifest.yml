@@ -15,7 +15,7 @@
 #
 # Models: each app names its own from the sdlc-models catalog. ACP_MODEL is the hosts' agent model (the
 # reviewer's security and standards agents share it); SPRING_AI_OPENAI_CHAT_MODEL is triage's. The reviewer
-# runs a different model from the coder's on purpose.
+# runs a different model family from the coder's on purpose. Chosen 2026-12-05 (PLAN.md, step 9 "Models").
 # Without one, triage takes the catalog's first CHAT model and a host its first TOOLS model.
 
 applications:
@@ -46,7 +46,7 @@ applications:
       OIDC_CLIENT_ID: ((oidc-client-id))
       OIDC_CLIENT_SECRET: ((oidc-client-secret))
       BROKER_PUBLIC_URL: https://agent-credential-broker.((apps-domain))
-      SPRING_AI_OPENAI_CHAT_MODEL: google/gemma-4-31B-it-qat-w4a16-ct
+      SPRING_AI_OPENAI_CHAT_MODEL: nvidia/Qwen3.8-Flash-Next-NVFP4
       # C2C TLS: Envoy on 61443 with each host's instance identity
       SDLC_CODER_URL: https://sdlc-coder.apps.internal:61443
       SDLC_REVIEWER_URL: https://sdlc-reviewer.apps.internal:61443
@@ -81,7 +81,7 @@ applications:
       # Only tokens issued to the orchestrator (azp) are accepted
       SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
       SDLC_HOST_ROLE: coder
-      ACP_MODEL: google/gemma-4-31B-it-qat-w4a16-ct
+      ACP_MODEL: nvidia/Qwen3.8-Flash-Next-NVFP4
 
   - name: sdlc-reviewer
     path: sdlc-host/target/sdlc-host-0.1.0-SNAPSHOT-exec.jar
@@ -111,8 +111,8 @@ applications:
       # Only tokens issued to the orchestrator (azp) are accepted
       SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
       SDLC_HOST_ROLE: reviewer
-      # A different model from the coder's, so the review brings another perspective
-      ACP_MODEL: Qwen/Qwen3.8-27B-FP8
+      # A different model family from the coder's (Qwen), so the review brings another perspective
+      ACP_MODEL: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
       # Each permission goose asks for, and the answer (always deny): what the read-only reviewer tried
       SPRING_APPLICATION_JSON: '{"logging":{"level":{"org.springaicommunity.acp.harness.client.AcpHarnessClientFactory":"DEBUG"}}}'
 
@@ -144,7 +144,7 @@ applications:
       # Only tokens issued to the orchestrator (azp) are accepted
       SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
       SDLC_HOST_ROLE: deployer
-      ACP_MODEL: google/gemma-4-31B-it-qat-w4a16-ct
+      ACP_MODEL: nvidia/Qwen3.8-Flash-Next-NVFP4
       # cloud-foundry-mcp-server fetches builds here (its CF_DEPLOY_ALLOWED_SOURCE_HOSTS), over the overlay
       SDLC_BITS_BASE_URL: http://sdlc-deployer.apps.internal:8080
       CF_API_URL: https://api.((system-domain))
