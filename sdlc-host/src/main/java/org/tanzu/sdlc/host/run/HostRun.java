@@ -40,6 +40,8 @@ public final class HostRun {
 
 	private final Map<String, String> reviewed = new ConcurrentHashMap<>();
 
+	private final Map<String, ToolCallLog> toolCalls = new ConcurrentHashMap<>();
+
 	private volatile Instant lastUsed;
 
 	private volatile @Nullable Repo repo;
@@ -130,6 +132,13 @@ public final class HostRun {
 	@SuppressWarnings("unchecked")
 	public <A extends Agent<?, ?>> A agent(String name, Supplier<A> build) {
 		return (A) this.agents.computeIfAbsent(name, n -> build.get());
+	}
+
+	/**
+	 * The tool calls of the given agent's session in this run.
+	 */
+	public ToolCallLog toolCalls(String agent) {
+		return this.toolCalls.computeIfAbsent(agent, a -> new ToolCallLog());
 	}
 
 	/**

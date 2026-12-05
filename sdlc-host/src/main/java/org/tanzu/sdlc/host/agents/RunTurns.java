@@ -12,6 +12,7 @@ import org.tanzu.sdlc.host.identity.RunDelegations;
 import org.tanzu.sdlc.host.identity.RunUser;
 import org.tanzu.sdlc.host.run.HostRun;
 import org.tanzu.sdlc.host.run.HostRuns;
+import org.tanzu.sdlc.host.run.ToolCallLog;
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
 import org.tanzu.sdlc.host.toolchain.RunToolchains;
 import org.tanzu.sdlc.host.workspace.GitAuth;
@@ -93,7 +94,9 @@ public final class RunTurns {
 	}
 
 	/**
-	 * Runs one turn of the named agent, in its ACP session for the run, as the user.
+	 * Runs one turn of the named agent, in its ACP session for the run, as the user. The
+	 * run's {@link HostRun#toolCalls(String) log} of the session's tool calls includes the
+	 * turn's when this returns.
 	 * @param prompt the text to send, given whether the agent's session lives on from an
 	 * earlier task (it has heard what that task sent) or is new
 	 */
@@ -103,6 +106,7 @@ public final class RunTurns {
 		AcpHarnessClientPool pool = run.pool(() -> this.pools.create(run.workspace().repository(),
 				run.workspace().runtimeHome(), environment(turn),
 				this.delegations.mcpCredentials(run.id(), run.ownerId(), this.role.mcpServers()), this.sessionTtl));
+		ToolCallLog toolCalls = run.toolCalls(agentName);
 		AcpHarnessAgent<String, O> agent = run.agent(agentName,
 				() -> AcpHarnessAgent.builder(pool, String.class, answerType)
 					.name(agentName)
@@ -110,8 +114,12 @@ public final class RunTurns {
 					.instructions(AgentInstructions.load(agentName))
 					.sessionMode(AcpHarnessAgent.SessionMode.NAMED)
 					.attribute(AcpHarnessAgent.PRINCIPAL, this.callers.attribute(c -> SessionPrincipal.of(c.name())))
+					.listener(toolCalls.listener())
 					.build());
 		boolean continuing = sessionOpen(pool, agentName);
+		if (!continuing) {
+			toolCalls.clear();
+		}
 		return agent.nestedResult(prompt.apply(continuing), context, agentName).output();
 	}
 

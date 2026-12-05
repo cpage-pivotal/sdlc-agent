@@ -79,7 +79,12 @@ class ReviewerSessionWireTests {
 	}
 
 	static AgentConnector agentConnector() {
-		return TestHosts.scripted(() -> ScriptedAcpAgent.builder().reply(REVIEW).build(), agents);
+		// goose's titles for loading each review's skill: a review whose skill wasn't loaded fails
+		return TestHosts.scripted(() -> ScriptedAcpAgent.builder()
+			.toolCall("load skill · security-review")
+			.toolCall("load skill · org-standards")
+			.reply(REVIEW)
+			.build(), agents);
 	}
 
 	static JwtDecoder jwtDecoder() {

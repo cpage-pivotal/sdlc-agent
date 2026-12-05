@@ -27,7 +27,9 @@ import org.tanzu.sdlc.host.toolchain.RunEnvironment;
  * <li>the run's toolchain environment is merged into the runtime's tier-3 {@code env}
  * block, which every adapter applies last;</li>
  * <li>the role decides the MCP servers (the broker supplies their URL and the user's
- * credential), the mode and the permission policy;</li>
+ * credential), the mode and the permission policy; a goose that asks permission gets
+ * a configuration of the run's own, which lets it load its skills
+ * ({@link GoosePermissions});</li>
  * <li>the agents get the role's skills ({@link SkillsProperties}), not the template's,
  * which would give every role the same ones;</li>
  * <li>sessions live as long as the run may stay idle, so the coder's session survives
@@ -85,18 +87,27 @@ public final class RolePools {
 			.sessionTtl(sessionTtl)
 			.pool(t.toPoolSettings())
 			.protocol(t.toProtocolSettings())
-			.runtimeOptions(runtimeOptions(environment))
+			.runtimeOptions(runtimeOptions(environment, runtimeHome))
 			.build();
+	}
+
+	/** Whether the role's agent is goose and asks before the tools it may not run. */
+	private boolean asksPermission() {
+		return "goose".equals(this.runtime.id()) && !this.role.autoApprove();
 	}
 
 	/**
 	 * The template's options for the runtime, with the run's environment added to their
-	 * {@code env} block.
+	 * {@code env} block, and for a goose that asks permission, its own configuration
+	 * ({@link GoosePermissions}).
 	 */
-	private RuntimeOptions runtimeOptions(RunEnvironment environment) {
+	private RuntimeOptions runtimeOptions(RunEnvironment environment, Path runtimeHome) {
 		Map<String, Object> options = new HashMap<>(this.template.runtimes().getOrDefault(this.runtime.id(), Map.of()));
 		Map<String, String> env = new LinkedHashMap<>(RuntimeOptions.of(options).textSection("env"));
 		env.putAll(environment.values());
+		if (asksPermission()) {
+			env.putAll(GoosePermissions.write(runtimeHome));
+		}
 		if (!env.isEmpty()) {
 			options.put("env", env);
 		}

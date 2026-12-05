@@ -49,6 +49,8 @@ export function describeCode(code: string): string {
       return 'The orchestrator restarted during the run.';
     case 'push_required':
       return 'You need push access to the repository.';
+    case 'review_rules_not_loaded':
+      return "A reviewer couldn't load the organization's rules, so its review doesn't count. Retry; if it fails again, the reviewer's log says why.";
     default:
       return '';
   }

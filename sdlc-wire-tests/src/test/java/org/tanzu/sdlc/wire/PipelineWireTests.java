@@ -119,7 +119,14 @@ class PipelineWireTests {
 			.build(), PipelineWireTests::editHealth);
 		// A turn takes a while, so that the two reviews of a commit overlap only if they run at once
 		reviewer = Host.start("reviewer", tmp,
-				() -> ScriptedAcpAgent.builder().promptDelay(Duration.ofMillis(500)).reply(REVIEW).build(), null);
+				// goose's titles for loading each review's skill: a review whose skill wasn't loaded fails
+				() -> ScriptedAcpAgent.builder()
+					.promptDelay(Duration.ofMillis(500))
+					.toolCall("load skill · security-review")
+					.toolCall("load skill · org-standards")
+					.reply(REVIEW)
+					.build(),
+				null);
 		deployer = Host.start("deployer", tmp, () -> ScriptedAcpAgent.builder().reply(DEPLOYED).build(), null);
 		orchestrator = WireApps.orchestrator(Map.of("sdlc.identity.issuer-uri", issuer.uri(), "sdlc.github.api-url",
 				github.apiUrl(), "sdlc.hosts.coder.url", coder.url(), "sdlc.hosts.coder.timeout", "60s",

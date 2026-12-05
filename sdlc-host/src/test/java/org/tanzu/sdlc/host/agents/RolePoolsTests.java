@@ -1,5 +1,6 @@
 package org.tanzu.sdlc.host.agents;
 
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -23,7 +24,8 @@ import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * A reviewer's run settings: goose, in smart_approve, every permission denied, the run's
- * toolchain in its environment block, and the reviewer's skills.
+ * toolchain in its environment block, a goose configuration of the run's own, and the
+ * reviewer's skills.
  */
 @SpringBootTest(properties = { "sdlc.host.role=reviewer", "spring.ai.acp.harness.runtimes.goose.env.LANG=C.UTF-8",
 		"sdlc.workspace.root=${java.io.tmpdir}/sdlc-host-role-pools",
@@ -62,7 +64,22 @@ class RolePoolsTests {
 					tuple("org-standards", URI.create("https://github.com/acme/sdlc-standards"), "main",
 							"org-standards"));
 		assertThat(settings.runtimeOptions().textSection("env")).containsEntry("JAVA_HOME", "/cache/jdks/21")
-			.containsEntry("LANG", "C.UTF-8");
+			.containsEntry("LANG", "C.UTF-8")
+			.containsEntry("XDG_CONFIG_HOME", this.run.resolve("home/config").toAbsolutePath().toString());
+	}
+
+	@Test
+	void givesGooseItsOwnPermissionsThatAlwaysAllowLoadingASkill() throws IOException {
+		this.pools.settings(this.run, this.run.resolve("home"), RunEnvironment.none(), McpCredentialsProvider.none(),
+				Duration.ofHours(12));
+
+		assertThat(this.run.resolve("home/config/goose/permission.yaml")).content().isEqualTo("""
+				user:
+				  always_allow:
+				  - load_skill
+				  ask_before: []
+				  never_allow: []
+				""");
 	}
 
 }

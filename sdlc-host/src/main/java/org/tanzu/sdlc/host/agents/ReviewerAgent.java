@@ -6,11 +6,13 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
+import org.tanzu.agent.a2a.failure.TaskFailedException;
 import org.tanzu.sdlc.contract.Finding;
 import org.tanzu.sdlc.contract.ReviewKind;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.ReviewRequest;
 import org.tanzu.sdlc.host.agents.RunTurns.Turn;
+import org.tanzu.sdlc.host.run.ToolCallLog;
 import org.tanzu.sdlc.host.workspace.RunWorkspace;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
@@ -36,11 +38,25 @@ import org.springframework.core.ParameterizedTypeReference;
  * the reviewer opens the files it lists.
  *
  * <p>
+ * A review whose reviewer did not load its skill fails ({@link #RULES_NOT_LOADED}): the
+ * host reads the session's tool calls rather than trust the reviewer's report.
+ *
+ * <p>
  * The security review also carries the host's own findings: every file the change
  * touches that agents read as instructions ({@link AgentInstructionFiles}), whatever the
  * reviewer, which read them too, says.
  */
 public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewReport> {
+
+	/** The failure of a review whose reviewer did not load its rules. */
+	public static final String RULES_NOT_LOADED = "review_rules_not_loaded";
+
+	/**
+	 * goose's title for a load of a skill, before the skill's name: the tool's name
+	 * ({@code load_skill}) with spaces, then its {@code name} argument. goose uses another
+	 * title only when the client asks it to generate them, which acp-spring doesn't.
+	 */
+	static final String LOAD_SKILL_TITLE = "load skill · ";
 
 	/** The longest diff sent; the reviewer reads the files of a longer one itself. */
 	static final int MAX_DIFF = 120_000;
@@ -72,6 +88,7 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 					: Optional.empty();
 			ReviewerReport report = this.turns.ask(turn, context, agent, ReviewerReport.class,
 					continuing -> prompt(request, change, continuing ? since : Optional.empty(), continuing));
+			requireRules(request.kind(), turn.run().toolCalls(agent));
 			turn.run().reviewed(agent, request.headSha());
 			List<Finding> findings = new ArrayList<>();
 			if (request.kind() == ReviewKind.SECURITY) {
@@ -84,6 +101,34 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 				.forEach(findings::add);
 			return new ReviewReport(request.kind(), request.headSha(), findings, report.summary(),
 					workspace.installedSkills());
+		}
+	}
+
+	/**
+	 * The skill that holds the rules of a kind of review. The reviewer's instructions
+	 * ({@code agents/*-reviewer.md}) and the role's skills ({@code sdlc.skills.roles})
+	 * name it too.
+	 */
+	static String skill(ReviewKind kind) {
+		return switch (kind) {
+			case SECURITY -> "security-review";
+			case STANDARDS -> "org-standards";
+		};
+	}
+
+	/**
+	 * Fails the review unless the reviewer's session loaded its skill. Told to report no
+	 * findings without its rules, a reviewer that could not load them would otherwise
+	 * pass the change unreviewed.
+	 * @throws TaskFailedException ({@value #RULES_NOT_LOADED}) when no load of the skill
+	 * completed in the session
+	 */
+	static void requireRules(ReviewKind kind, ToolCallLog toolCalls) {
+		String skill = skill(kind);
+		if (!toolCalls.completed(LOAD_SKILL_TITLE + skill)) {
+			throw new TaskFailedException(RULES_NOT_LOADED,
+					"The " + kind.name().toLowerCase(Locale.ROOT) + " reviewer did not load the " + skill
+							+ " skill, so it could not apply the organization's rules. The reviewer's log says why.");
 		}
 	}
 
