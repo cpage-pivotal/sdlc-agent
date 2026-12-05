@@ -73,13 +73,13 @@ import org.springframework.ai.chat.model.frame.ChatModelFrame.TextDelta;
  * {@code deployer/}.
  *
  * <p>
- * A host's ACP events are read from their wire format (version 1 of the host's
- * {@code AcpHarnessEventCodec}) rather than decoded back into ACP events: the orchestrator
- * has no ACP classes, by design.
+ * A host's ACP events are read from their wire format (version 1 of acp-spring's
+ * {@code AcpHarnessAgentEventCodec}, which the host forwards) rather than decoded back
+ * into ACP events: the orchestrator has no ACP classes, by design.
  */
 public class RunEventMapper {
 
-	// The host's AcpHarnessEventCodec, version 1
+	// acp-spring's AcpHarnessAgentEventCodec, version 1
 	static final String TOOL_CALL_STARTED = "acp.tool-call.started";
 
 	static final String TOOL_CALL_UPDATED = "acp.tool-call.updated";

@@ -690,7 +690,7 @@ All three use the same mock run data and the cast's real avatars. The user picks
 - **Rescoped 2026-12-03 (3b).** The earlier premise was that Spring AI Agent has no remote-agent support. That held for the core jars, but `spring-ai-agent-a2a-client`/`-server`/`-test-support` 0.8.0 were published to Maven Central on 2026-12-02. They provide the `Agent` ↔ A2A mapping this item meant to build (`A2ARemoteAgent`, `ConvertingAgent`, `AgentExecutorAdapter`), so we reuse them. What is left is smaller and splits by project:
   - **Spring AI Agent** (`spring-ai-agent-a2a-server`), for `AgentExecutorAdapter`:
     - a hook to forward progress events as `working` status updates (today only `RunCompletedEvent` and `RunInterruptedEvent` are translated);
-    - running the agent with model streaming when the A2A call streams;
+    - ~~running the agent with model streaming when the A2A call streams~~: wrong, found 2026-12-05. The adapter calls `run(parts, id)`, whose default is `modelStreaming = true` in 0.8.0; the deltas are published and dropped, which the progress item covers;
     - a failure message with a reason (today `fail()` carries none);
     - access to the caller (`RequestContext.getCallContext().getUser()`) from the agent's attributes.
   - **Spring AI Agent** (`spring-ai-agent-a2a-client`): a per-call `ClientCallContext` (today `null`), so one `A2ARemoteAgent` can serve many users. We work around it by building the nodes per run.
@@ -698,7 +698,7 @@ All three use the same mock run data and the cast's real avatars. The user picks
   - Found in 3c:
     - **Spring AI Agent** (`A2ANativeRemoteAgent`): pass an error consumer to a streamed `sendMessage` that fails the response. Today a streamed call's HTTP or JSON-RPC error is lost and the run waits out its timeout.
     - **Spring AI Agent** (`A2ANativeRemoteAgent`): every status message is appended to the run's conversation, progress included. With forwarded progress that is one message per flush (500 ms) for a whole turn, in the orchestrator's memory and checkpoints. Skip messages marked as progress, or let the application filter.
-    - **a2a-java** (`DefaultRequestHandler.Builder`): setters for the blocking waits, production defaults instead of the test values (5 s / 2 s); a `TransportMetadata` registration for the JSON-RPC transport in `a2a-java-sdk-transport-jsonrpc` itself.
+    - **a2a-java** (`DefaultRequestHandler.Builder`): setters for the blocking waits, production defaults instead of the test values (5 s / 2 s). **Fixed in 1.5.0.Final** (a2aproject/a2a-java#1249: `agentCompletionTimeoutSeconds(int)` etc., defaults 30 s / 5 s); the bridge can drop its reflection when Spring AI Agent moves to 1.5. A `TransportMetadata` registration in `a2a-java-sdk-transport-jsonrpc` itself is not a gap: the interface is documented as the endpoint implementation's to register, as the Quarkus modules and the bridge do.
 - The bridge's mapping is defined entirely by Spring AI Agent concepts (`AgentRun` events, interrupts, sessions). It is not ACP-specific, and it would serve a `ChatClientAgent` or a `GraphAgent` the same way.
 - Path:
   1. Build the gaps as `a2a-agent-bridge` here (3c).
@@ -706,13 +706,26 @@ All three use the same mock run data and the cast's real avatars. The user picks
   3. Propose each upstream, with sdlc-agent as the reference user.
 
   The pipeline is not blocked on upstream review.
+- **Filed (2026-12-05)** from the `cepage` account, as drafted in `tools/upstream/spring-ai-agent-a2a.md`, one issue per section, checked against each project's `main` that day (nothing has changed in spring-ai-agent's A2A modules since 0.8.0):
+  1. spring-ai-agent#29, bug: `A2ANativeRemoteAgent` waits out its timeout when a streamed call fails (fix: pass an error handler); a PR is offered.
+  2. spring-ai-agent#30, proposal: forward progress from `AgentExecutorAdapter` (codec SPI, batching, a progress marker, nothing after cancel, progress kept out of history and out of the client's conversation).
+  3. spring-ai-agent#31, proposal: the caller on both sides (per-call `ClientCallContext`; the server's `User` reachable from an attribute on any thread).
+  4. spring-ai-a2a#26: the authenticated user in `MessageController`. Streaming is already tracked there (#14, open PRs #15 and #16), so the issue points to it instead.
+  5. a2a-java, `TransportMetadata` for JSON-RPC: **not filed**. The interface is documented as the endpoint implementation's to register, which is what the bridge's `JsonRpcTransportMetadata` does.
+  - The sdlc-agent repository has no remote, so the issues describe the bridge instead of linking it. Upstream issues are filed from `cepage` (as spring-ai-agent#27 was): `gh`'s `cpage-pivotal` token is not SAML-authorized for `spring-projects-experimental`. With `gh`, `GH_TOKEN=$(gh auth token -u cepage)`.
 
 ### G. `../acp-spring`: `AcpHarnessAgentEvent` codec
 
 - A versioned JSON encoding of `AcpHarnessAgentEvent` (tool call pending/running/finished, plan entries, usage, text) in the agent module.
 - It implements the bridge's `EventCodec` SPI: the host encodes into a status update's data part, and the orchestrator decodes from `A2ATaskUpdateEvent`. Until F lands, the agent module only ships a plain encoder/decoder, and the SPI adapter lives in `sdlc-host` (encode) and `sdlc-orchestrator` (decode).
 - Built in sdlc-host first (3d), then PR'd to acp-spring.
-- **Status (2026-12-03):** built in 3d as `org.tanzu.sdlc.host.progress.AcpHarnessEventCodec`. It implements the bridge's `EventCodec` directly, since the bridge already exists, so the orchestrator can use the same class to decode. Its wire format is documented in its Javadoc. The acp-spring PR is still to do.
+- **Status (2026-12-03):** built in 3d as `org.tanzu.sdlc.host.progress.AcpHarnessEventCodec`. It implements the bridge's `EventCodec` directly, since the bridge already exists, so the orchestrator can use the same class to decode. Its wire format is documented in its Javadoc.
+- **Status (2026-12-05):** PR https://github.com/spring-ai-community/spring-ai-acp-harness-client/pull/53, squash-merged to `main` as `7e2f89d` after CI passed, adds `AcpHarnessAgentEventCodec` to `spring-ai-acp-harness-client-agent`: the same wire format (v1, the `acp.*` types), with no dependency on the bridge. Changes from the host's version:
+  - no `Optional` on the API (acp-spring's convention): `encode` and `decode` answer null;
+  - `decode` answers null for a version other than 1, and for a missing `v`;
+  - a missing required field is refused (`IllegalArgumentException`), including `runtime`, `contextSize` and a plan entry's `priority` and `status`, where the host's version filled in `"unknown"` or `0`.
+  - Docs: "Sending them on" in `docs/integrations/spring-ai-agent.md`; CHANGELOG under 0.9.0 Added. `./mvnw install`: 848 tests, 0 failures, 71 skipped.
+  - `sdlc-host`'s `AcpHarnessEventCodec` is now a thin adapter: it moves the encoding in and out of the bridge's `EncodedEvent`. The orchestrator still reads the wire format by type name. `./mvnw verify` green against acp-spring `main` installed locally (bridge 21, contract 6, broker client 8, host 77, orchestrator 104, wire 3).
 
 ### H. `../agent-credential-broker`: hardening (not blocking)
 
@@ -852,6 +865,8 @@ All three use the same mock run data and the cast's real avatars. The user picks
      - In a long review loop, note whether the context meter drops (a compaction) and whether the coder's NAMED session loses track of the plan or earlier rounds.
      - Only if it does: set `GOOSE_CONTEXT_LIMIT` (and the threshold) in the coder's and deployer's `env`, or restate the plan in each round's prompt.
 10. Upstream: G (acp-spring PR), then F (proposal to Spring AI Agent). H when convenient.
+    - ✅ G: PR #53 merged (2026-12-05, `7e2f89d`); sdlc-host delegates to it (see G).
+    - F: filed 2026-12-05 as spring-ai-agent#29, #30, #31 and spring-ai-a2a#26 (see F). Next: answer the review, and send the #29 PR if they want it.
 
 ## Verification
 

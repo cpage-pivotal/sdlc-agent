@@ -6,6 +6,7 @@ import java.util.Map;
 import com.agentclientprotocol.sdk.spec.AcpSchema;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.acp.harness.agent.AcpHarnessAgentEvent;
+import org.springaicommunity.acp.harness.agent.AcpHarnessAgentEventCodec;
 import org.springaicommunity.acp.harness.event.AcpHarnessEvent;
 import org.tanzu.agent.a2a.progress.EncodedEvent;
 import tools.jackson.core.type.TypeReference;
@@ -39,7 +40,7 @@ class AcpHarnessEventCodecTests {
 		for (AcpHarnessEvent event : events) {
 			AcpHarnessAgentEvent original = new AcpHarnessAgentEvent("delegate/coder", "goose", event);
 			EncodedEvent encoded = this.codec.encode(original).orElseThrow();
-			assertThat(encoded.data()).containsEntry("v", AcpHarnessEventCodec.VERSION).containsEntry("runtime", "goose");
+			assertThat(encoded.data()).containsEntry("v", AcpHarnessAgentEventCodec.VERSION).containsEntry("runtime", "goose");
 
 			// As the data part travels: JSON, read back as plain maps and numbers
 			Map<String, Object> data = this.json.readValue(this.json.writeValueAsString(encoded.data()),
