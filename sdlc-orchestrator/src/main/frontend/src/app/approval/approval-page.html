@@ -183,11 +183,8 @@
               (ngModelChange)="comment.set($event)"
               placeholder="Also log the rejected key at debug level."
             ></textarea>
-            <mat-hint>Sent with “Request changes”, and added to the PR</mat-hint>
+            <mat-hint>Required for “Request changes”; added to the PR if you approve</mat-hint>
           </mat-form-field>
-          <button type="button" class="approve" (click)="decide('APPROVED')" [disabled]="deciding() !== null">
-            Approve and open the PR
-          </button>
           <div class="others">
             <button mat-stroked-button type="button" (click)="decide('CHANGES_REQUESTED')" [disabled]="deciding() !== null">
               Request changes
@@ -196,6 +193,9 @@
               Reject
             </button>
           </div>
+          <button type="button" class="approve" (click)="decide('APPROVED')" [disabled]="deciding() !== null">
+            Approve and open the PR
+          </button>
           @if (decisionProblem(); as message) {
             <p class="sf-banner error" role="alert">
               <span>{{ message }}</span>
