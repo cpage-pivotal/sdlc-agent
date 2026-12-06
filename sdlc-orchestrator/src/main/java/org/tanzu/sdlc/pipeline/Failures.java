@@ -21,10 +21,9 @@ public final class Failures {
 	}
 
 	public static FailureReason reason(Throwable failure) {
-		FailureReason given = FailureReason.from(failure).orElse(null);
-		if (given != null) {
-			return given;
-		}
+		// The orchestrator's own reasons first: a cause below one of them may carry text
+		// that reads as a reason too (the issuer's "[invalid_grant] ..." below a
+		// SignInRequiredException), which isn't what the UI acts on.
 		for (Throwable t = failure; t != null; t = (t.getCause() != t) ? t.getCause() : null) {
 			String message = (t.getMessage() != null) ? t.getMessage() : "";
 			if (t instanceof SignInRequiredException) {
@@ -39,9 +38,15 @@ public final class Failures {
 			if (t instanceof GitHubException github) {
 				return new FailureReason("github_" + github.status(), message);
 			}
+		}
+		FailureReason given = FailureReason.from(failure).orElse(null);
+		if (given != null) {
+			return given;
+		}
+		for (Throwable t = failure; t != null; t = (t.getCause() != t) ? t.getCause() : null) {
 			// A2ANativeRemoteAgent's own message when a call outlives its timeout
-			if (message.contains("did not end its task within")) {
-				return new FailureReason(TIMEOUT, message);
+			if (t.getMessage() != null && t.getMessage().contains("did not end its task within")) {
+				return new FailureReason(TIMEOUT, t.getMessage());
 			}
 		}
 		return new FailureReason(FailureReason.INTERNAL, "The run failed unexpectedly; the orchestrator's log has why");

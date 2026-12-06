@@ -1,5 +1,8 @@
 package org.tanzu.sdlc.identity;
 
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
@@ -22,12 +25,22 @@ import org.springframework.util.Assert;
  * the user's tokens, and the user has to sign in again.
  *
  * <p>
+ * One user's tokens are refreshed by one caller at a time. The issuer rotates refresh
+ * tokens and refuses one used twice, so two callers that found the same token about to
+ * expire (a run's parallel reviews, or a page's request during a run's call) would each
+ * refresh it, and the second refusal would forget the user's tokens and fail the run. A
+ * caller that waited finds the token the first one stored, fresh. The lock is a
+ * {@link ReentrantLock}: run threads are virtual, and a refresh is a blocking call.
+ *
+ * <p>
  * Tokens live in memory: after a restart, a user signs in again before their runs can go
  * on.
  */
 public class UserTokens {
 
 	private final AuthorizedClientServiceOAuth2AuthorizedClientManager manager;
+
+	private final ConcurrentMap<String, ReentrantLock> refreshing = new ConcurrentHashMap<>();
 
 	public UserTokens(ClientRegistrationRepository registrations, OAuth2AuthorizedClientService clients,
 			OAuth2AuthorizedClientProvider provider) {
@@ -44,6 +57,8 @@ public class UserTokens {
 	public String accessToken(String userId) {
 		Assert.hasText(userId, "userId must not be empty");
 		OAuth2AuthorizedClient client;
+		ReentrantLock lock = this.refreshing.computeIfAbsent(userId, id -> new ReentrantLock());
+		lock.lock();
 		try {
 			client = this.manager.authorize(OAuth2AuthorizeRequest.withClientRegistrationId(OidcRegistration.REGISTRATION_ID)
 				.principal(userId)
@@ -51,6 +66,9 @@ public class UserTokens {
 		}
 		catch (OAuth2AuthorizationException ex) {
 			throw new SignInRequiredException("Your session has ended: sign in again", ex);
+		}
+		finally {
+			lock.unlock();
 		}
 		if (client == null) {
 			throw new SignInRequiredException("Sign in again: there is no session for you here");

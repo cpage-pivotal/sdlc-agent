@@ -1,8 +1,15 @@
 package org.tanzu.sdlc.identity;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
@@ -32,7 +39,7 @@ class UserTokensTests {
 	private final OAuth2AuthorizedClientService clients = new InMemoryOAuth2AuthorizedClientService(
 			this.registrations);
 
-	private final List<String> refreshedWith = new ArrayList<>();
+	private final List<String> refreshedWith = new CopyOnWriteArrayList<>();
 
 	private OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest> issuer = request -> {
 		this.refreshedWith.add(request.getRefreshToken().getTokenValue());
@@ -82,6 +89,52 @@ class UserTokensTests {
 		TestIdentity.signIn(this.clients, "u-1", "token-2", Duration.ofMinutes(5));
 
 		assertThat(bearer.get()).isEqualTo("token-2");
+	}
+
+	@Test
+	void callersAtOnceShareOneRefreshOfARotatingToken() throws Exception {
+		// As Keycloak with refresh token rotation: each refresh token works once
+		Set<String> used = ConcurrentHashMap.newKeySet();
+		this.issuer = request -> {
+			String refreshToken = request.getRefreshToken().getTokenValue();
+			if (!used.add(refreshToken)) {
+				throw new OAuth2AuthorizationException(
+						new OAuth2Error("invalid_grant", "Maximum allowed refresh token reuse exceeded", null));
+			}
+			this.refreshedWith.add(refreshToken);
+			sleep(200);
+			return OAuth2AccessTokenResponse.withToken("fresh-" + this.refreshedWith.size())
+				.tokenType(OAuth2AccessToken.TokenType.BEARER)
+				.expiresIn(300)
+				.refreshToken("rotated-" + this.refreshedWith.size())
+				.build();
+		};
+		TestIdentity.signIn(this.clients, "u-1", "token-1", Duration.ofSeconds(30));
+		CyclicBarrier together = new CyclicBarrier(2);
+
+		try (ExecutorService reviews = Executors.newVirtualThreadPerTaskExecutor()) {
+			Future<String> security = reviews.submit(() -> {
+				together.await();
+				return this.tokens.accessToken("u-1");
+			});
+			Future<String> standards = reviews.submit(() -> {
+				together.await();
+				return this.tokens.accessToken("u-1");
+			});
+
+			assertThat(security.get(5, TimeUnit.SECONDS)).isEqualTo("fresh-1");
+			assertThat(standards.get(5, TimeUnit.SECONDS)).isEqualTo("fresh-1");
+		}
+		assertThat(this.refreshedWith).containsExactly("refresh-u-1");
+	}
+
+	private static void sleep(long millis) {
+		try {
+			Thread.sleep(millis);
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	@Test
