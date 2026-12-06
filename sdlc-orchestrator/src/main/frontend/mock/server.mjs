@@ -52,12 +52,29 @@ const files1 = [
   'src/test/java/com/acme/shop/checkout/RateLimitFilterTests.java',
 ];
 
+/** What each agent runs with (contract.AgentProfile), as the manifest sets the hosts up. */
+const FLASH = 'nvidia/Qwen3.8-Flash-Next-NVFP4';
+const profiles = {
+  triage: { runtime: 'chat-client', model: FLASH, skills: [], mcpServers: [] },
+  coder: { runtime: 'goose', model: FLASH, permissions: 'APPROVE', skills: [], mcpServers: [] },
+  reviewer: {
+    runtime: 'goose', model: 'Qwen/Qwen3.8-27B-FP8', mode: 'smart_approve', permissions: 'DENY',
+    skills: ['security-review', 'org-standards'], skillsFrom: 'https://github.com/acme/sdlc-standards@main', mcpServers: [],
+  },
+  deployer: {
+    runtime: 'goose', model: FLASH, permissions: 'APPROVE', skills: ['cf-dev-deploy'],
+    skillsFrom: 'https://github.com/acme/sdlc-standards@main', mcpServers: ['cloud-foundry'],
+  },
+};
+const profile = (actor, of = actor) => [0, 'agent.profile', { actor, profile: profiles[of] }];
+
 /** [seconds after the previous step, type, data] */
 function opening(id) {
   const app = `dev-shop-${id}`;
   return [
     [0, 'status', { status: 'RUNNING', iteration: 0 }],
     [0.3, 'stage.started', { stage: 'triage', actor: 'triage', iteration: 0 }],
+    profile('triage'),
     [0, 'alert', { alert: 'started', actor: 'triage', message: 'Reading the ticket: Rate-limit the checkout API', details: { issueUrl: ISSUE_URL } }],
     [1.5, 'text', { actor: 'triage', text: 'A per-user token bucket in front of checkout, configurable, with tests.', reasoning: false }],
     [1.5, 'stage.completed', { stage: 'triage', actor: 'triage', summary: plan.title, details: { steps: plan.steps } }],
@@ -79,6 +96,7 @@ function opening(id) {
 
 function coderTurn(round, sha, files, summary, tools, usage, started = false) {
   const steps = started ? [] : [[0.3, 'stage.started', { stage: 'implement', actor: 'coder', iteration: round }]];
+  steps.push(profile('coder'));
   steps.push([0.6, 'plan', { actor: 'coder', entries: tools.slice(0, 4).map((content, i) => ({ content, status: i === 0 ? 'in_progress' : 'pending' })) }]);
   tools.forEach((title, i) => {
     const toolId = `coder-${round}-${i}-${(toolIds += 1)}`;
@@ -116,6 +134,8 @@ function reviews(round, sha, standards, security) {
     [0.4, 'stage.started', { stage: 'reviews', actor: 'pipeline', iteration: round }],
     [0, 'stage.started', { stage: 'reviews', actor: 'security', iteration: round }],
     [0, 'stage.started', { stage: 'reviews', actor: 'standards', iteration: round }],
+    profile('security', 'reviewer'),
+    profile('standards', 'reviewer'),
     [0.5, 'plan', { actor: 'security', entries: [
       { content: 'Where does the bucket key come from?', status: 'in_progress' },
       { content: 'Look for other trusted client headers', status: 'pending' },
@@ -141,6 +161,7 @@ function deployAndWait(round, app, id) {
   const url = `https://${app}.apps.dev.example.com`;
   return [
     [0.4, 'stage.started', { stage: 'deploy', actor: 'deployer', iteration: round }],
+    profile('deployer'),
     [0.6, 'tool-call', { actor: 'deployer', id: `deploy-${round}-0`, title: 'read_file pom.xml', kind: 'read', status: 'in_progress' }],
     [1.2, 'tool-call', { actor: 'deployer', id: `deploy-${round}-0`, status: 'completed' }],
     [0, 'usage', { actor: 'deployer', contextUsed: 9000, contextSize: 128000 }],

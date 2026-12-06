@@ -8,7 +8,9 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.failure.FailureReason;
+import org.tanzu.sdlc.agents.Role;
 import org.tanzu.sdlc.agents.RunAgents;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
@@ -58,6 +60,10 @@ import org.springframework.core.ParameterizedTypeReference;
  * checkpoint needs to go on after it. The {@link CheckpointFeature} saves one after every
  * node, in the {@link CheckpointStore}; a run stopped for approval, or one that failed,
  * goes on from its last.
+ *
+ * <p>
+ * Before each agent works, the node publishes what it runs with ({@link AgentProfiled}),
+ * so that every run records the runtime, model, skills and MCP servers its agents had.
  *
  * <p>
  * The remote agents run as subagents with {@code ISOLATED} conversations: the A2A client
@@ -210,11 +216,13 @@ public class PipelineGraph {
 		}
 
 		Plan triage(Ticket ticket, ExecutionContext context) {
-			return PipelineGraph.this.triage.plan(ticket, context);
+			Triage triage = PipelineGraph.this.triage;
+			announce(context, TRIAGE, triage.profile());
+			return triage.plan(ticket, context);
 		}
 
 		Change implement(Round round, ExecutionContext context) {
-			ChangeSummary summary = call(this.agents.coder(), round.request(), context, CODER);
+			ChangeSummary summary = call(Role.CODER, this.agents.coder(), round.request(), context, CODER);
 			return new Change(round, summary);
 		}
 
@@ -223,7 +231,7 @@ public class PipelineGraph {
 				.inputType(Change.class)
 				.outputType(Review.class)
 				.action((Change change, ExecutionContext context) -> new Review(change,
-						call(this.agents.reviewer(), change.reviewRequest(kind), context, REVIEWER)))
+						call(Role.REVIEWER, this.agents.reviewer(), change.reviewRequest(kind), context, REVIEWER)))
 				.build();
 		}
 
@@ -245,7 +253,7 @@ public class PipelineGraph {
 			Change change = reviewed.change();
 			DeployRequest request = new DeployRequest(change.plan().repo(), change.summary().headSha());
 			try {
-				DeployResult result = call(this.agents.deployer(), request, context, DEPLOYER);
+				DeployResult result = call(Role.DEPLOYER, this.agents.deployer(), request, context, DEPLOYER);
 				return new Candidate(reviewed, result, null);
 			}
 			catch (RuntimeException ex) {
@@ -302,10 +310,20 @@ public class PipelineGraph {
 
 		/**
 		 * Runs a host's agent as a subagent of the node, keeping its conversation to
-		 * itself.
+		 * itself, once the run has heard what its host says it runs with.
 		 */
-		private static <I, O> O call(Agent<I, O> agent, I input, ExecutionContext context, String name) {
+		private <I, O> O call(Role role, Agent<I, O> agent, I input, ExecutionContext context, String name) {
+			announce(context, name, this.agents.profile(role));
 			return agent.nestedResult(input, context, name, ExecutionContextPropagation.ISOLATED).output();
+		}
+
+		/**
+		 * Publishes what the node's agent of the given name runs with, if that is known.
+		 */
+		private static void announce(ExecutionContext context, String name, @Nullable AgentProfile profile) {
+			if (profile != null) {
+				context.getPipeline().publish(new AgentProfiled(context.getPath() + name + "/", profile));
+			}
 		}
 
 	}

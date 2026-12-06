@@ -1,5 +1,7 @@
 package org.tanzu.sdlc.triage;
 
+import org.jspecify.annotations.Nullable;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.Plan;
 import org.tanzu.sdlc.ticket.Ticket;
 
@@ -18,5 +20,12 @@ public interface Triage {
 	 * the pipeline (its events then belong to the run)
 	 */
 	Plan plan(Ticket ticket, ExecutionContext context);
+
+	/**
+	 * What triage runs with, for the run to record; null when that isn't known.
+	 */
+	default @Nullable AgentProfile profile() {
+		return null;
+	}
 
 }

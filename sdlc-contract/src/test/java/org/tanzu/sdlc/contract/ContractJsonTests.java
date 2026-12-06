@@ -30,7 +30,10 @@ class ContractJsonTests {
 				new ReviewReport(ReviewKind.SECURITY, "abc123", List.of(finding), "One problem",
 						List.of(new SkillVersion("security-review", "8ae7aaf85bd1283dedb449d7fdb2192e05e27b5a"))),
 				new DeployRequest(plan.repo(), "abc123"),
-				new DeployResult(true, "dev-shop-run-1", "https://dev-shop.example.com", "Deployed"));
+				new DeployResult(true, "dev-shop-run-1", "https://dev-shop.example.com", "Deployed"),
+				new AgentProfile("goose", "Qwen/Qwen3.8-27B-FP8", "smart_approve", AgentProfile.Permissions.DENY,
+						List.of("security-review", "org-standards"), "https://github.com/acme/standards@main", List.of()),
+				new AgentProfile("chat-client", null, null, null, List.of(), null, List.of()));
 
 		for (Object value : values) {
 			String text = this.json.writeValueAsString(value);
@@ -45,6 +48,17 @@ class ContractJsonTests {
 		assertThat(report.skills()).isEmpty();
 		assertThat(report.summary()).isEmpty();
 		assertThat(report.blocking()).isFalse();
+	}
+
+	@Test
+	void travelsAsAMapOfJsonValues() {
+		AgentProfile profile = new AgentProfile("opencode", "nvidia/Qwen3.8-Flash-Next-NVFP4", null,
+				AgentProfile.Permissions.APPROVE, List.of("cf-dev-deploy"), null, List.of("cloud-foundry"));
+		@SuppressWarnings("unchecked")
+		java.util.Map<String, Object> params = this.json.convertValue(profile, java.util.Map.class);
+		assertThat(params).containsEntry("permissions", "APPROVE").containsEntry("mcpServers", List.of("cloud-foundry"));
+		assertThat(this.json.convertValue(params, AgentProfile.class)).isEqualTo(profile);
+		assertThat(this.json.convertValue(java.util.Map.of("runtime", "goose"), AgentProfile.class).skills()).isEmpty();
 	}
 
 	@Test

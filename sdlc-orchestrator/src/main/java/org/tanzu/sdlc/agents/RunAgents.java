@@ -1,6 +1,7 @@
 package org.tanzu.sdlc.agents;
 
 import org.jspecify.annotations.Nullable;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
@@ -32,6 +33,16 @@ public interface RunAgents {
 	 * The deployer: a dev deployment of one commit.
 	 */
 	Agent<DeployRequest, DeployResult> deployer();
+
+	/**
+	 * What the role's host says its agents run with, on the card read for the role's
+	 * latest agent in this run.
+	 * @return the profile, or null before the role's first agent, or when its host
+	 * doesn't say
+	 */
+	default @Nullable AgentProfile profile(Role role) {
+		return null;
+	}
 
 	/**
 	 * Tells every host the run is over: the deployer deletes the dev app, and every host

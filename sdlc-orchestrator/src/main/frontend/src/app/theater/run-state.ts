@@ -1,5 +1,6 @@
 import {
   Actor,
+  AgentProfile,
   AlertKind,
   DecisionKind,
   FailureReason,
@@ -63,6 +64,8 @@ export interface ActorState {
   usage: UsageState | null;
   text: string;
   reasoning: boolean;
+  /** What it runs with, as of its latest stage; null in runs from before it was recorded. */
+  profile: AgentProfile | null;
 }
 
 export interface ToolCallState {
@@ -191,6 +194,7 @@ function idleActor(): ActorState {
     usage: null,
     text: '',
     reasoning: false,
+    profile: null,
   };
 }
 
@@ -234,6 +238,8 @@ export function reduce(state: RunState, event: RunEvent): RunState {
       return toolCall(next, event);
     case 'plan':
       return withActor(next, event.data.actor, { plan: event.data.entries });
+    case 'agent.profile':
+      return withActor(next, event.data.actor, { profile: event.data.profile });
     case 'usage':
       return usage(next, event);
     case 'alert':

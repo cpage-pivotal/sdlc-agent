@@ -158,7 +158,14 @@ class RunApiTests {
 		await().untilAsserted(() -> assertThat(types(stream)).contains("alert:awaiting_approval"));
 		assertThat(types(stream)).startsWith("status:RUNNING", "stage.started:triage", "alert:started")
 			.contains("stage.started:implement", "stage.completed:implement", "alert:change_ready", "alert:all_clear",
-					"alert:deploy_succeeded", "status:AWAITING_APPROVAL");
+					"alert:deploy_succeeded", "status:AWAITING_APPROVAL")
+			.contains("agent.profile:triage", "agent.profile:coder", "agent.profile:security",
+					"agent.profile:standards", "agent.profile:deployer");
+		assertThat(data(stream)).filteredOn(event -> event.path("type").asString().equals("agent.profile"))
+			.filteredOn(event -> event.path("data").path("actor").asString().equals("deployer"))
+			.singleElement()
+			.satisfies(event -> assertThat(event.path("data").path("profile").path("mcpServers").path(0).asString())
+				.isEqualTo("cloud-foundry"));
 		assertThat(seqs(stream)).isSorted().doesNotHaveDuplicates();
 
 		this.mvc.perform(post("/api/runs/{id}/decision", id).with(ada())

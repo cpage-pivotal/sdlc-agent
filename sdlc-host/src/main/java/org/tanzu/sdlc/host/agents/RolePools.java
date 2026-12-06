@@ -6,7 +6,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
 import org.springaicommunity.acp.harness.boot.AcpProperties;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientPool;
 import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
@@ -16,6 +18,7 @@ import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
 import org.springaicommunity.acp.harness.permission.PermissionPolicy;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
 
 /**
@@ -75,7 +78,7 @@ public final class RolePools {
 			.timeout(t.timeout())
 			.model(t.model())
 			.provider(t.toProviderSpec())
-			.mode((this.role.mode() != null) ? this.role.mode() : t.mode())
+			.mode(mode())
 			.mcpServers(this.role.mcpServers().stream().<McpServerSpec>map(n -> McpServerSpec.Http.provided(n, Map.of())).toList())
 			.skills(this.skills)
 			.mcp(t.toMcpSettings().withCredentials(credentials))
@@ -89,6 +92,33 @@ public final class RolePools {
 			.protocol(t.toProtocolSettings())
 			.runtimeOptions(runtimeOptions(environment, runtimeHome))
 			.build();
+	}
+
+	/**
+	 * What the role's agents run with, as the host's agent card says: the runtime, the
+	 * template's model, the role's mode, permissions, skills and MCP servers.
+	 */
+	public AgentProfile profile() {
+		List<String> skills = this.skills.stream().map(SkillSpec::name).toList();
+		String skillsFrom = this.skills.stream()
+			.<String>mapMulti((spec, from) -> {
+				if (spec instanceof SkillSpec.Git git) {
+					from.accept(git.url() + ((git.ref() != null) ? "@" + git.ref() : ""));
+				}
+			})
+			.distinct()
+			.collect(Collectors.collectingAndThen(Collectors.joining(", "), s -> s.isEmpty() ? null : s));
+		return new AgentProfile(this.runtime.id(), blankToNull(this.template.model()), mode(),
+				this.role.autoApprove() ? AgentProfile.Permissions.APPROVE : AgentProfile.Permissions.DENY, skills,
+				skillsFrom, this.role.mcpServers());
+	}
+
+	private @Nullable String mode() {
+		return (this.role.mode() != null) ? this.role.mode() : blankToNull(this.template.mode());
+	}
+
+	private static @Nullable String blankToNull(@Nullable String value) {
+		return (value == null || value.isBlank()) ? null : value;
 	}
 
 	/** Whether the role's agent is goose and asks before the tools it may not run. */

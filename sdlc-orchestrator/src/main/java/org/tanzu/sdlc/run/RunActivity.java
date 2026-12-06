@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonValue;
 import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.failure.FailureReason;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.pipeline.ApprovalDecision;
 
 /**
@@ -162,6 +163,20 @@ public sealed interface RunActivity {
 
 		@JsonInclude(JsonInclude.Include.NON_NULL)
 		public record Entry(String content, @Nullable String priority, @Nullable String status) {
+		}
+
+	}
+
+	/**
+	 * What an agent runs with (its runtime, model, mode, permissions, skills and MCP
+	 * servers), as the pipeline calls it: sent each time, so the latest is what its
+	 * current or last stage ran with.
+	 */
+	record Profile(Actor actor, AgentProfile profile) implements RunActivity {
+
+		@Override
+		public String type() {
+			return "agent.profile";
 		}
 
 	}

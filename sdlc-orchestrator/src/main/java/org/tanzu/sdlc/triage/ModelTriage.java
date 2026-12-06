@@ -2,6 +2,7 @@ package org.tanzu.sdlc.triage;
 
 import java.util.List;
 
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.Plan;
 import org.tanzu.sdlc.ticket.Ticket;
 
@@ -11,6 +12,7 @@ import org.springframework.ai.agent.ExecutionContextPropagation;
 import org.springframework.ai.agent.chatclient.ChatClientAgent;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.prompt.ChatOptions;
 
 /**
  * Triage by a chat model ({@code ChatClientAgent}, structured output): the ticket becomes
@@ -37,15 +39,28 @@ public class ModelTriage implements Triage {
 			You see the ticket only, not the code: don't name files, classes or commands you can't see in it.
 			""";
 
+	/** The runtime of triage by a chat model: Spring AI's {@code ChatClient}. */
+	public static final String RUNTIME = "chat-client";
+
 	private final Agent<String, Answer> agent;
 
+	private final AgentProfile profile;
+
 	public ModelTriage(ChatModel model) {
+		ChatOptions options = model.getDefaultOptions();
+		this.profile = new AgentProfile(RUNTIME, (options != null) ? options.getModel() : null, null, null, List.of(),
+				null, List.of());
 		ChatClient client = ChatClient.builder(model).defaultSystem(INSTRUCTIONS).build();
 		this.agent = ChatClientAgent.builder(client)
 			.name(NAME)
 			.description("Turns a ticket into the coder's brief")
 			.outputType(Answer.class)
 			.build();
+	}
+
+	@Override
+	public AgentProfile profile() {
+		return this.profile;
 	}
 
 	@Override

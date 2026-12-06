@@ -128,6 +128,22 @@ describe('run state', () => {
     expect(thinking.actors.coder).toEqual(expect.objectContaining({ text: 'Hmm', reasoning: true }));
   });
 
+  it('keeps what each agent runs with, as of its latest stage', () => {
+    const reviewer = { runtime: 'goose', model: 'Qwen/Qwen3.8-27B-FP8', mode: 'smart_approve', permissions: 'DENY' as const, skills: ['org-standards'], mcpServers: [] };
+    const state = reduceAll(
+      log(
+        { type: 'agent.profile', data: { actor: 'coder', profile: { runtime: 'goose', skills: [], mcpServers: [] } } },
+        ...round0.slice(0, 5),
+        { type: 'agent.profile', data: { actor: 'security', profile: reviewer } },
+        { type: 'agent.profile', data: { actor: 'coder', profile: { runtime: 'opencode', model: 'm2', skills: [], mcpServers: [] } } },
+        ...round0.slice(5),
+      ),
+    );
+    expect(state.actors.security.profile).toEqual(reviewer);
+    expect(state.actors.coder.profile?.runtime).toBe('opencode');
+    expect(state.actors.standards.profile).toBeNull();
+  });
+
   it('ignores an event it has seen, as a reconnecting stream may send', () => {
     const events = log(...triage);
     const state = reduceAll(events);

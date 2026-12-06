@@ -16,6 +16,7 @@ import org.tanzu.agent.a2a.failure.TaskFailedException;
 import org.tanzu.agent.a2a.progress.EncodedEvent;
 import org.tanzu.agent.a2a.progress.ModelFrameCodec;
 import org.tanzu.agent.a2a.progress.ProgressMessages;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployResult;
 import org.tanzu.sdlc.contract.Finding;
@@ -26,6 +27,7 @@ import org.tanzu.sdlc.contract.ReviewKind;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.Severity;
 import org.tanzu.sdlc.github.PullRequest;
+import org.tanzu.sdlc.pipeline.AgentProfiled;
 import org.tanzu.sdlc.pipeline.ApprovalDecision;
 import org.tanzu.sdlc.pipeline.Candidate;
 import org.tanzu.sdlc.pipeline.Change;
@@ -85,6 +87,19 @@ class RunEventMapperTests {
 					assertThat(a.actor()).isEqualTo(Actor.TRIAGE);
 					assertThat(a.details()).containsEntry("issueUrl", TICKET.issueUrl());
 				}));
+	}
+
+	@Test
+	void tellsWhatEachAgentRunsWith() {
+		AgentProfile reviewer = new AgentProfile("goose", "Qwen/Qwen3.8-27B-FP8", "smart_approve",
+				AgentProfile.Permissions.DENY, List.of("security-review", "org-standards"), null, List.of());
+		AgentProfile triage = new AgentProfile("chat-client", "nvidia/Qwen3.8-Flash-Next-NVFP4", null, null, List.of(),
+				null, List.of());
+
+		assertThat(this.mapper.map(new AgentProfiled("reviews[standards]/reviewer/", reviewer)))
+			.containsExactly(new RunActivity.Profile(Actor.STANDARDS, reviewer));
+		assertThat(this.mapper.map(new AgentProfiled("triage/", triage)))
+			.containsExactly(new RunActivity.Profile(Actor.TRIAGE, triage));
 	}
 
 	@Test

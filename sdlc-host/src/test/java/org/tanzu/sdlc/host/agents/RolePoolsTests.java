@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
 import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +67,13 @@ class RolePoolsTests {
 		assertThat(settings.runtimeOptions().textSection("env")).containsEntry("JAVA_HOME", "/cache/jdks/21")
 			.containsEntry("LANG", "C.UTF-8")
 			.containsEntry("XDG_CONFIG_HOME", this.run.resolve("home/config").toAbsolutePath().toString());
+	}
+
+	@Test
+	void describesWhatTheReviewersAgentsRunWith() {
+		assertThat(this.pools.profile()).isEqualTo(new AgentProfile("goose", "gpt-5.6-terra", "smart_approve",
+				AgentProfile.Permissions.DENY, List.of("security-review", "org-standards"),
+				"https://github.com/acme/sdlc-standards@main", List.of()));
 	}
 
 	@Test

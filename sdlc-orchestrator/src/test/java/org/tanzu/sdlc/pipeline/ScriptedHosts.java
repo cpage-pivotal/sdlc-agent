@@ -5,7 +5,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jspecify.annotations.Nullable;
+import org.tanzu.sdlc.agents.Role;
 import org.tanzu.sdlc.agents.RunAgents;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
@@ -60,6 +62,19 @@ public final class ScriptedHosts implements RunAgents {
 	@Override
 	public Agent<DeployRequest, DeployResult> deployer() {
 		return this.deployer;
+	}
+
+	/** Each host runs goose; the reviewer denies every permission and has the standards. */
+	@Override
+	public AgentProfile profile(Role role) {
+		return switch (role) {
+			case CODER -> new AgentProfile("goose", "coder-model", null, AgentProfile.Permissions.APPROVE, List.of(),
+					null, List.of());
+			case REVIEWER -> new AgentProfile("goose", "reviewer-model", "smart_approve",
+					AgentProfile.Permissions.DENY, List.of(STANDARDS.name()), null, List.of());
+			case DEPLOYER -> new AgentProfile("goose", "coder-model", null, AgentProfile.Permissions.APPROVE,
+					List.of("cf-dev-deploy"), null, List.of("cloud-foundry"));
+		};
 	}
 
 	@Override

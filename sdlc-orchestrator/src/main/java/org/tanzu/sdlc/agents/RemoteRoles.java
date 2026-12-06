@@ -2,9 +2,12 @@ package org.tanzu.sdlc.agents;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.a2aproject.sdk.spec.AgentCard;
+import org.a2aproject.sdk.spec.AgentExtension;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -12,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.client.BearerForwarding;
 import org.tanzu.agent.a2a.client.DataPartOutput;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
@@ -19,6 +23,7 @@ import org.tanzu.sdlc.contract.ImplementRequest;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.ReviewRequest;
 import org.tanzu.sdlc.identity.UserTokens;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.agent.Agent;
 import org.springframework.ai.agent.a2a.client.A2ARemoteAgent;
@@ -43,7 +48,8 @@ import org.springframework.web.util.UriComponentsBuilder;
  * streamed A2A call that can't connect is never failed by the client (PLAN.md, F), so
  * without it a host that is down would hold the run until the call's timeout. The card
  * says which path the host serves A2A at; the host and port are always the configured
- * ones, so the user's token goes nowhere else.
+ * ones, so the user's token goes nowhere else. The card also says what the host's agents
+ * run with ({@link AgentProfile}), which the run records.
  */
 public class RemoteRoles implements RunAgents.Factory {
 
@@ -53,6 +59,8 @@ public class RemoteRoles implements RunAgents.Factory {
 	private static final Log logger = LogFactory.getLog(RemoteRoles.class);
 
 	private static final String JSONRPC = "JSONRPC";
+
+	private static final JsonMapper PARAMS = new JsonMapper();
 
 	private final HostsProperties hosts;
 
@@ -98,12 +106,11 @@ public class RemoteRoles implements RunAgents.Factory {
 	}
 
 	/**
-	 * An agent calling the role's host for one call of the run.
-	 * @throws TaskFailedException {@value #HOST_UNAVAILABLE} if the host doesn't answer
+	 * An agent calling the role's host, as its card describes it, for one call of the run.
 	 */
-	<I, O> Agent<I, O> agent(Role role, String runId, String ownerId, Class<I> input, Class<O> output) {
-		URI base = baseUrl(role, runId);
-		return A2ARemoteAgent.builder(card(role, base))
+	private <I, O> Agent<I, O> agent(Role role, String runId, String ownerId, Class<I> input, Class<O> output,
+			AgentCard card) {
+		return A2ARemoteAgent.builder(card)
 			.inputType(input)
 			.outputConverter(output, DataPartOutput.of(output))
 			.configureClient(BearerForwarding.of(this.tokens.bearer(ownerId)))
@@ -133,6 +140,30 @@ public class RemoteRoles implements RunAgents.Factory {
 		AgentInterface pinned = new AgentInterface(JSONRPC, resolve(base, (path != null) ? path : "/").toString(),
 				jsonRpc.tenant());
 		return AgentCard.builder(card).supportedInterfaces(List.of(pinned)).build();
+	}
+
+	/**
+	 * What the card says the host's agents run with, if it says.
+	 */
+	static @Nullable AgentProfile profile(AgentCard card) {
+		List<AgentExtension> extensions = (card.capabilities() != null) ? card.capabilities().extensions() : null;
+		if (extensions == null) {
+			return null;
+		}
+		return extensions.stream()
+			.filter(extension -> AgentProfile.EXTENSION_URI.equals(extension.uri()) && extension.params() != null)
+			.findFirst()
+			.map(extension -> {
+				try {
+					return PARAMS.convertValue(extension.params(), AgentProfile.class);
+				}
+				catch (RuntimeException ex) {
+					logger.warn(card.name() + " describes its agents in a way this orchestrator can't read: "
+							+ ex.getMessage());
+					return null;
+				}
+			})
+			.orElse(null);
 	}
 
 	/**
@@ -182,6 +213,8 @@ public class RemoteRoles implements RunAgents.Factory {
 
 		private final String ownerId;
 
+		private final Map<Role, AgentProfile> profiles = new ConcurrentHashMap<>();
+
 		RemoteRunAgents(String runId, String ownerId) {
 			this.runId = runId;
 			this.ownerId = ownerId;
@@ -189,17 +222,38 @@ public class RemoteRoles implements RunAgents.Factory {
 
 		@Override
 		public Agent<ImplementRequest, ChangeSummary> coder() {
-			return agent(Role.CODER, this.runId, this.ownerId, ImplementRequest.class, ChangeSummary.class);
+			return agent(Role.CODER, ImplementRequest.class, ChangeSummary.class);
 		}
 
 		@Override
 		public Agent<ReviewRequest, ReviewReport> reviewer() {
-			return agent(Role.REVIEWER, this.runId, this.ownerId, ReviewRequest.class, ReviewReport.class);
+			return agent(Role.REVIEWER, ReviewRequest.class, ReviewReport.class);
 		}
 
 		@Override
 		public Agent<DeployRequest, DeployResult> deployer() {
-			return agent(Role.DEPLOYER, this.runId, this.ownerId, DeployRequest.class, DeployResult.class);
+			return agent(Role.DEPLOYER, DeployRequest.class, DeployResult.class);
+		}
+
+		@Override
+		public @Nullable AgentProfile profile(Role role) {
+			return this.profiles.get(role);
+		}
+
+		/**
+		 * The role's agent, keeping what its card says its agents run with.
+		 * @throws TaskFailedException {@value #HOST_UNAVAILABLE} if the host doesn't answer
+		 */
+		private <I, O> Agent<I, O> agent(Role role, Class<I> input, Class<O> output) {
+			AgentCard card = card(role, baseUrl(role, this.runId));
+			AgentProfile profile = RemoteRoles.profile(card);
+			if (profile != null) {
+				this.profiles.put(role, profile);
+			}
+			else {
+				this.profiles.remove(role);
+			}
+			return RemoteRoles.this.agent(role, this.runId, this.ownerId, input, output, card);
 		}
 
 		@Override

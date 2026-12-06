@@ -4,10 +4,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 
 import org.a2aproject.sdk.spec.AgentCard;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.host.agents.RoleAgent;
 import org.tanzu.sdlc.host.run.RunCleanup;
 
@@ -19,6 +21,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -47,6 +51,18 @@ class DeployerHostTests {
 		assertThat(this.context.getBean(RoleAgent.class).agent()).isInstanceOf(DeployerAgent.class);
 		assertThat(this.context.getBean(AgentCard.class).name()).isEqualTo("sdlc-deployer");
 		assertThat(this.context.getBeansOfType(RunCleanup.class).values()).hasAtLeastOneElementOfType(Teardown.class);
+	}
+
+	@Test
+	void itsCardSaysWhatItsAgentsRunWith() {
+		JsonNode card = new JsonMapper().readTree(get("/.well-known/agent-card.json").getBody());
+		JsonNode extension = card.path("capabilities").path("extensions").path(0);
+		assertThat(extension.path("uri").asString()).isEqualTo(AgentProfile.EXTENSION_URI);
+		assertThat(extension.path("required").asBoolean()).isFalse();
+		AgentProfile profile = new JsonMapper().convertValue(extension.path("params"), AgentProfile.class);
+		assertThat(profile).isEqualTo(new AgentProfile("goose", "gpt-5.6-terra", null, AgentProfile.Permissions.APPROVE,
+				List.of("cf-dev-deploy"), "https://github.com/cpage-pivotal/sdlc-standards@main",
+				List.of("cloud-foundry")));
 	}
 
 	@Test

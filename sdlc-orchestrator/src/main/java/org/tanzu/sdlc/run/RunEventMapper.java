@@ -15,12 +15,14 @@ import org.tanzu.agent.a2a.failure.FailureReason;
 import org.tanzu.agent.a2a.progress.EncodedEvent;
 import org.tanzu.agent.a2a.progress.ModelFrameCodec;
 import org.tanzu.agent.a2a.progress.ProgressMessages;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployResult;
 import org.tanzu.sdlc.contract.Finding;
 import org.tanzu.sdlc.contract.Plan;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.github.PullRequest;
+import org.tanzu.sdlc.pipeline.AgentProfiled;
 import org.tanzu.sdlc.pipeline.ApprovalDecision;
 import org.tanzu.sdlc.pipeline.ApprovalPacket;
 import org.tanzu.sdlc.pipeline.Candidate;
@@ -64,7 +66,8 @@ import org.springframework.ai.chat.model.frame.ChatModelFrame.TextDelta;
  * call for;</li>
  * <li>{@link ModelFrameEvent} text and reasoning deltas (triage's model) → text;</li>
  * <li>{@link A2ATaskUpdateEvent} progress messages of a host → text, tool calls, the
- * agent's plan, usage.</li>
+ * agent's plan, usage;</li>
+ * <li>{@link AgentProfiled} → what the agent runs with.</li>
  * </ul>
  *
  * <p>
@@ -105,6 +108,8 @@ public class RunEventMapper {
 			case ModelFrameEvent(String path, ReasoningDelta delta) ->
 				text(actorOf(path), firstNonEmpty(delta.text(), delta.summary()), true);
 			case A2ATaskUpdateEvent update -> progress(update);
+			case AgentProfiled(String path, AgentProfile profile) ->
+				List.of(new RunActivity.Profile(actorOf(path), profile));
 			default -> List.of();
 		};
 	}

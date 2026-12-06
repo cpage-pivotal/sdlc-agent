@@ -9,8 +9,10 @@ sdlc-orchestrator/src/main/frontend/node_modules/
 sdlc-orchestrator/src/main/frontend/dist/
 sdlc-orchestrator/src/main/frontend/.angular/
 
-# Run workspaces when a host runs locally (sdlc.workspace.root defaults to ./runs)
-runs/
+# Run workspaces when a host runs locally (sdlc.workspace.root defaults to ./runs). Anchored: the UI has a
+# src/app/runs folder of its own.
+/runs/
+/sdlc-host/runs/
 
 # IDE / OS
 .idea/

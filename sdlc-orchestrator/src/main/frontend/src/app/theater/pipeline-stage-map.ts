@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 
 import { AgentAvatar } from '../cast/agent-avatar';
+import { AgentProfileCard } from './agent-profile-card';
 import { Cast, ROLE_LABELS } from '../cast/cast';
 import { Speech } from '../cast/voice-alerts';
 import { Run, issueNumber } from '../runs/run.models';
@@ -88,9 +89,26 @@ const BUBBLE_AT: Record<StageNode, Point & { side: 'below' | 'right' | 'start'; 
 };
 
 /**
+ * Where each agent's profile card shows when it is hovered or focused: beside the avatar
+ * (`right`: its left edge at x; `left`: its right edge at x), centred on y, or with its
+ * top or bottom there, so that it stays on the stage. The approver is a person: no card.
+ */
+const CARD_AT: Partial<Record<StageNode, Point & { side: 'left' | 'right'; anchor: 'center' | 'top' | 'bottom' }>> = {
+  triage: { x: 276, y: 230, side: 'right', anchor: 'center' },
+  coder: { x: 516, y: 230, side: 'right', anchor: 'center' },
+  security: { x: 786, y: 40, side: 'right', anchor: 'top' },
+  standards: { x: 786, y: 470, side: 'right', anchor: 'bottom' },
+  deployer: { x: 894, y: 230, side: 'left', anchor: 'center' },
+};
+
+/** How long a card stays once the pointer leaves, so that it can move onto the card. */
+const CARD_GRACE_MS = 150;
+
+/**
  * The run on the stage: the cast as the pipeline's graph, each edge labeled with the last
  * hand-off along it, the round-1 loop-backs included; each ACP agent with its context
- * meter, its current tool call, and a speech bubble while it speaks.
+ * meter, its current tool call, and a speech bubble while it speaks. Hovering or focusing
+ * an agent shows what it runs with ({@link AgentProfileCard}); Escape closes it.
  *
  * The edges are SVG; avatars, labels, pills and bubbles are HTML placed over it, so that
  * their text sets their size. The whole stage is laid out at 1240×560 and scaled to fit.
@@ -98,7 +116,8 @@ const BUBBLE_AT: Record<StageNode, Point & { side: 'below' | 'right' | 'start'; 
 @Component({
   selector: 'app-pipeline-stage-map',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentAvatar],
+  imports: [AgentAvatar, AgentProfileCard],
+  host: { '(document:keydown.escape)': 'hide()' },
   templateUrl: './pipeline-stage-map.html',
   styleUrl: './pipeline-stage-map.scss',
 })
@@ -114,6 +133,9 @@ export class PipelineStageMap {
   protected readonly width = WIDTH;
   protected readonly height = HEIGHT;
   protected readonly scale = signal(1);
+  /** The agent whose profile card is open. */
+  protected readonly open = signal<StageNode | null>(null);
+  private closing: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly ticketLabel = computed(() => {
     const number = issueNumber(this.run().ticket);
@@ -143,6 +165,7 @@ export class PipelineStageMap {
         state: avatarState(state, node, speaking === node),
         meter: meterOf(state, node),
         working: actor.phase === 'working',
+        profiled: !!CARD_AT[node],
       };
     });
   });
@@ -169,6 +192,17 @@ export class PipelineStageMap {
     return speech && node ? { at: BUBBLE_AT[node], text: speech.text, caret: BUBBLE_AT[node].caret ?? 0 } : null;
   });
 
+  protected readonly card = computed(() => {
+    const node = this.open();
+    const at = node && CARD_AT[node];
+    if (!node || !at) {
+      return null;
+    }
+    // The pipeline's own steps play on triage's node, but the profile is triage's
+    const actor = this.state().actors[node];
+    return { at, name: this.cast.name(node), role: ROLE_LABELS[node], profile: actor.profile, phase: actor.phase };
+  });
+
   protected readonly spotlights = computed(() => this.nodes().filter((node) => node.working && node.node !== 'approver'));
 
   protected readonly summary = computed(() =>
@@ -177,9 +211,41 @@ export class PipelineStageMap {
       .join(' '),
   );
 
+  /** Opens an agent's card, or keeps it open as the pointer moves onto it. */
+  protected show(node: StageNode): void {
+    clearTimeout(this.closing);
+    this.open.set(node);
+  }
+
+  /** Keeps the card open: the pointer moved onto it. */
+  protected keep(): void {
+    clearTimeout(this.closing);
+  }
+
+  /** Closes the card once the pointer has been gone a moment. */
+  protected hideSoon(): void {
+    clearTimeout(this.closing);
+    this.closing = setTimeout(() => this.open.set(null), CARD_GRACE_MS);
+  }
+
+  protected hide(): void {
+    clearTimeout(this.closing);
+    this.open.set(null);
+  }
+
+  /** A click opens the card, for touch screens, which have no hover; a second closes it. */
+  protected toggle(node: StageNode): void {
+    if (this.open() === node) {
+      this.hide();
+    } else {
+      this.show(node);
+    }
+  }
+
   constructor() {
     const host = inject(ElementRef<HTMLElement>).nativeElement as HTMLElement;
     const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => clearTimeout(this.closing));
     afterNextRender(() => {
       const observer = new ResizeObserver(([entry]) =>
         this.scale.set(Math.min(MAX_SCALE, entry.contentRect.width / WIDTH)),

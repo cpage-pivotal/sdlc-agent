@@ -1,7 +1,7 @@
 <p class="sr-only" aria-live="polite">{{ summary() }}</p>
-<div class="viewport" [style.height.px]="height * scale()" aria-hidden="true">
+<div class="viewport" [style.height.px]="height * scale()">
   <div class="canvas" [style.width.px]="width" [style.height.px]="height" [style.transform]="'scale(' + scale() + ')'">
-    <svg [attr.viewBox]="'0 0 ' + width + ' ' + height" [attr.width]="width" [attr.height]="height">
+    <svg aria-hidden="true" [attr.viewBox]="'0 0 ' + width + ' ' + height" [attr.width]="width" [attr.height]="height">
       <defs>
         <radialGradient id="sf-spot" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stop-color="#F2B33D" stop-opacity="0.42" />
@@ -22,6 +22,7 @@
     @for (edge of edges(); track edge.id) {
       @if (edge.pill; as pill) {
         <span
+          aria-hidden="true"
           class="pill"
           [class]="'tone-' + pill.tone"
           [class.active]="edge.state === 'active'"
@@ -34,6 +35,7 @@
 
     @for (node of nodes(); track node.node) {
       <app-agent-avatar
+        aria-hidden="true"
         class="node"
         [style.left.px]="node.at.x"
         [style.top.px]="node.at.y"
@@ -43,20 +45,37 @@
         [state]="node.state"
         [meter]="node.meter"
       />
-      <div class="label" [class.above]="node.above" [style.left.px]="node.at.x" [style.top.px]="node.at.y">
+      <div aria-hidden="true" class="label" [class.above]="node.above" [style.left.px]="node.at.x" [style.top.px]="node.at.y">
         <span class="name">{{ node.name }}</span>
         <span class="role">{{ node.role }}@if (node.note) { · {{ node.note }}}</span>
       </div>
+      @if (node.profiled) {
+        <button
+          type="button"
+          class="hotspot"
+          [style.left.px]="node.at.x"
+          [style.top.px]="node.at.y"
+          [attr.aria-label]="'What ' + node.name + ' runs with'"
+          [attr.aria-expanded]="open() === node.node"
+          [attr.aria-describedby]="open() === node.node ? 'agent-profile' : null"
+          (mouseenter)="show(node.node)"
+          (mouseleave)="hideSoon()"
+          (focus)="show(node.node)"
+          (blur)="hideSoon()"
+          (click)="toggle(node.node)"
+        ></button>
+      }
     }
 
     @for (chip of chips(); track chip.node) {
-      <span class="chip" [class.left]="chip.at.align === 'left'" [style.left.px]="chip.at.x" [style.top.px]="chip.at.y">
+      <span aria-hidden="true" class="chip" [class.left]="chip.at.align === 'left'" [style.left.px]="chip.at.x" [style.top.px]="chip.at.y">
         <span class="dot"></span>{{ chip.title }}
       </span>
     }
 
     @if (bubble(); as speech) {
       <div
+        aria-hidden="true"
         class="bubble"
         [class.right]="speech.at.side === 'right'"
         [class.start]="speech.at.side === 'start'"
@@ -66,6 +85,25 @@
       >
         “{{ speech.text }}”
       </div>
+    }
+
+    @if (card(); as c) {
+      <app-agent-profile-card
+        id="agent-profile"
+        role="tooltip"
+        class="profile"
+        [class.left]="c.at.side === 'left'"
+        [class.top]="c.at.anchor === 'top'"
+        [class.bottom]="c.at.anchor === 'bottom'"
+        [style.left.px]="c.at.x"
+        [style.top.px]="c.at.y"
+        [name]="c.name"
+        [part]="c.role"
+        [profile]="c.profile"
+        [phase]="c.phase"
+        (mouseenter)="keep()"
+        (mouseleave)="hideSoon()"
+      />
     }
   </div>
 </div>

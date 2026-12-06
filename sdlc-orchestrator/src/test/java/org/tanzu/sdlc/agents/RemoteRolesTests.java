@@ -10,10 +10,12 @@ import com.google.protobuf.util.JsonFormat;
 import org.a2aproject.sdk.grpc.utils.ProtoUtils;
 import org.a2aproject.sdk.spec.AgentCapabilities;
 import org.a2aproject.sdk.spec.AgentCard;
+import org.a2aproject.sdk.spec.AgentExtension;
 import org.a2aproject.sdk.spec.AgentInterface;
 import org.junit.jupiter.api.Test;
 import org.tanzu.agent.a2a.failure.FailureReason;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
+import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.ImplementRequest;
 import org.tanzu.sdlc.identity.TestIdentity;
@@ -80,6 +82,31 @@ class RemoteRolesTests {
 	}
 
 	@Test
+	void keepsWhatEachHostsCardSaysItsAgentsRunWith() {
+		this.cards.put(URI.create("http://sdlc-coder.apps.internal:8080"),
+				withProfile(card("sdlc-coder", "/a2a"), Map.of("runtime", "opencode", "model", "nvidia/Qwen3.8-Flash",
+						"permissions", "APPROVE", "skills", List.of(), "mcpServers", List.of())));
+		this.cards.put(URI.create("http://sdlc-reviewer.apps.internal:8080"), card("sdlc-reviewer", "/a2a"));
+		RunAgents run = roles(1).forRun("abc123def456", "alice");
+
+		assertThat(run.profile(Role.CODER)).isNull();
+		run.coder();
+		run.reviewer();
+
+		assertThat(run.profile(Role.CODER)).isEqualTo(new AgentProfile("opencode", "nvidia/Qwen3.8-Flash", null,
+				AgentProfile.Permissions.APPROVE, List.of(), null, List.of()));
+		assertThat(run.profile(Role.REVIEWER)).isNull();
+		assertThat(run.profile(Role.DEPLOYER)).isNull();
+	}
+
+	@Test
+	void ignoresAProfileItCantRead() {
+		AgentCard card = withProfile(card("sdlc-coder", "/a2a"), Map.of("model", "no runtime"));
+
+		assertThat(RemoteRoles.profile(card)).isNull();
+	}
+
+	@Test
 	void failsAStageAtOnceWhenItsHostIsDown() {
 		RemoteRoles roles = roles(1);
 
@@ -114,6 +141,33 @@ class RemoteRolesTests {
 		assertThat(read.capabilities().streaming()).isTrue();
 		assertThat(read.supportedInterfaces()).singleElement()
 			.satisfies(i -> assertThat(i.protocolBinding()).isEqualTo("JSONRPC"));
+	}
+
+	@Test
+	void readsTheProfileOnTheCardAHostServes() throws Exception {
+		AgentCard card = withProfile(card("sdlc-deployer", "/a2a"),
+				Map.of("runtime", "goose", "model", "Qwen/Qwen3.8-27B-FP8", "permissions", "APPROVE", "skills",
+						List.of("cf-dev-deploy"), "skillsFrom", "https://github.com/acme/standards@main", "mcpServers",
+						List.of("cloud-foundry")));
+
+		AgentCard read = HttpCardSource.parse(JsonFormat.printer().print(ProtoUtils.ToProto.agentCard(card)));
+
+		assertThat(RemoteRoles.profile(read)).isEqualTo(new AgentProfile("goose", "Qwen/Qwen3.8-27B-FP8", null,
+				AgentProfile.Permissions.APPROVE, List.of("cf-dev-deploy"), "https://github.com/acme/standards@main",
+				List.of("cloud-foundry")));
+	}
+
+	private static AgentCard withProfile(AgentCard card, Map<String, Object> params) {
+		return AgentCard.builder(card)
+			.capabilities(AgentCapabilities.builder()
+				.streaming(true)
+				.extensions(List.of(AgentExtension.builder()
+					.uri(AgentProfile.EXTENSION_URI)
+					.description("What its agents run with")
+					.params(params)
+					.build()))
+				.build())
+			.build();
 	}
 
 	private void expectRelease(String host, org.springframework.test.web.client.ResponseCreator response) {
