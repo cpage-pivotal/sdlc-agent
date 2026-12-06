@@ -66,15 +66,16 @@ class DeployerHostTests {
 	}
 
 	@Test
-	void servesABuildOnceWithoutABearer() throws IOException {
+	void servesABuildForItsFetchesWithoutABearer() throws IOException {
 		Path jar = Files.write(this.tmp.resolve("shop.jar"), new byte[] { 'P', 'K', 3, 4 });
-		String token = this.tokens.issue(jar, Duration.ofMinutes(1));
+		String token = this.tokens.issue(jar, Duration.ofMinutes(1), 2);
 
 		ResponseEntity<byte[]> first = get("/bits/" + token);
 		assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(first.getBody()).containsExactly('P', 'K', 3, 4);
 		assertThat(first.getHeaders().getContentType()).hasToString("application/zip");
 
+		assertThat(get("/bits/" + token).getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(get("/bits/" + token).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 		assertThat(get("/bits/guess").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 	}

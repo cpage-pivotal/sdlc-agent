@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves a build to cloud-foundry-mcp, once, at {@code /bits/<token>}: the token is the
+ * Serves a build to cloud-foundry-mcp, a few times at most, at {@code /bits/<token>}: the token is the
  * credential, so the security chain lets the path through without a bearer. Registered
  * on the deployer only.
  */

@@ -19,17 +19,26 @@ class BitsTokensTests {
 	private final Path build = Path.of("/runs/r/artifacts/shop.jar");
 
 	@Test
-	void servesABuildOnce() {
-		String token = this.tokens.issue(this.build, Duration.ofMinutes(30));
+	void servesABuildOnceAPushForAFewPushes() {
+		String token = this.tokens.issue(this.build, Duration.ofMinutes(30), 3);
 		assertThat(token).hasSizeGreaterThanOrEqualTo(43);
+		assertThat(this.tokens.claim(token)).contains(this.build);
+		assertThat(this.tokens.claim(token)).contains(this.build);
+		assertThat(this.tokens.claim(token)).contains(this.build);
+		assertThat(this.tokens.claim(token)).isEmpty();
+	}
+
+	@Test
+	void servesABuildAtLeastOnce() {
+		String token = this.tokens.issue(this.build, Duration.ofMinutes(30), 0);
 		assertThat(this.tokens.claim(token)).contains(this.build);
 		assertThat(this.tokens.claim(token)).isEmpty();
 	}
 
 	@Test
 	void forgetsExpiredAndRevokedTokens() {
-		String expiring = this.tokens.issue(this.build, Duration.ofMinutes(30));
-		String revoked = this.tokens.issue(this.build, Duration.ofMinutes(30));
+		String expiring = this.tokens.issue(this.build, Duration.ofMinutes(30), 3);
+		String revoked = this.tokens.issue(this.build, Duration.ofMinutes(30), 3);
 		this.tokens.revoke(revoked);
 		this.clock.advance(Duration.ofMinutes(30));
 		assertThat(this.tokens.claim(expiring)).isEmpty();

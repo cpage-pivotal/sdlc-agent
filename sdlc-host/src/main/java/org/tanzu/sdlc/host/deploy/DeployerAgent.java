@@ -65,7 +65,8 @@ final class DeployerAgent extends AbstractAgent<DeployRequest, DeployResult> {
 				return DeployResult.skipped(appName, "The build failed: " + ex.getMessage() + "."
 						+ (ex.output().isBlank() ? "" : "\n\n" + tail(ex.output())));
 			}
-			String token = this.tokens.issue(artifact.file(), this.properties.bitsTtl());
+			String token = this.tokens.issue(artifact.file(), this.properties.bitsTtl(),
+					this.properties.bitsFetches());
 			try {
 				URI bits = this.properties.bitsBaseUrl().resolve("/bits/" + token);
 				DeployerReport report = this.turns.ask(turn, context, AGENT, DeployerReport.class,
@@ -83,13 +84,14 @@ final class DeployerAgent extends AbstractAgent<DeployRequest, DeployResult> {
 		return """
 				Deploy commit %s of %s as a dev app, for the approver to try, if it is a deployable app.
 
-				The host built %s. cloud-foundry-mcp can fetch it, once, from:
+				The host built %s. cloud-foundry-mcp fetches it for each push from:
 				%s
-				Don't fetch that URL yourself: it works once.
+				Don't fetch that URL yourself: it works only for a few pushes.
 
 				If the repository is an application that serves HTTP and a buildpack can run it, call the \
 				cloud-foundry tool `pushApplicationFromSource` with `applicationName` %s and `sourceUrl` \
-				the URL above, and the memory, disk and environment the app needs. Read the app's logs if it \
+				the URL above, the buildpacks you chose from `buildpacksList`, and the memory, disk and \
+				environment the app needs. Read the app's logs if it \
 				fails to stage or start, and say why.
 
 				If it isn't deployable (a library, a command-line tool, a service that needs what a dev \
