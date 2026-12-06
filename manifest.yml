@@ -17,6 +17,10 @@
 # reviewer's security and standards agents share it); SPRING_AI_OPENAI_CHAT_MODEL is triage's. The reviewer
 # runs a different model from the coder's on purpose. Chosen 2026-12-05 (PLAN.md, step 9 "Models").
 # Without one, triage takes the catalog's first CHAT model and a host its first TOOLS model.
+#
+# Inkling always runs with reasoning_effort "low" (its default is high). goose can't send that for it, so a
+# host on Inkling runs OpenCode (SDLC_HOST_RUNTIME, and the opencode-supply-buildpack), which sends the
+# model's options from OPENCODE_CONFIG_CONTENT: its entry under OpenCode's "acp" endpoint.
 
 applications:
   - name: sdlc-agent
@@ -63,6 +67,7 @@ applications:
     instances: 1
     buildpacks:
       - https://github.com/cpage-pivotal/goose-supply-buildpack
+      - https://github.com/cpage-pivotal/opencode-supply-buildpack
       - java_buildpack_offline
     health-check-type: http
     health-check-http-endpoint: /actuator/health
@@ -84,7 +89,10 @@ applications:
       # Only tokens issued to the orchestrator (azp) are accepted
       SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
       SDLC_HOST_ROLE: coder
-      ACP_MODEL: nvidia/Qwen3.8-Flash-Next-NVFP4
+      # Inkling, on OpenCode, with reasoning_effort "low" (see Models, above)
+      ACP_MODEL: thinkingmachines/Inkling-2-Mini
+      SDLC_HOST_RUNTIME: opencode
+      OPENCODE_CONFIG_CONTENT: '{"provider":{"acp":{"models":{"thinkingmachines/Inkling-2-Mini":{"options":{"reasoningEffort":"low"}}}}}}'
 
   - name: sdlc-reviewer
     path: sdlc-host/target/sdlc-host-0.1.0-SNAPSHOT-exec.jar
