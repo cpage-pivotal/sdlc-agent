@@ -182,7 +182,7 @@ export interface AgentProfile {
   runtime: string;
   model?: string | null;
   mode?: string | null;
-  permissions?: 'APPROVE' | 'DENY' | null;
+  permissions?: 'APPROVE' | 'READ_ONLY' | 'DENY' | null;
   skills: string[];
   /** The skills' repository, and `@ref` when one is set. */
   skillsFrom?: string | null;

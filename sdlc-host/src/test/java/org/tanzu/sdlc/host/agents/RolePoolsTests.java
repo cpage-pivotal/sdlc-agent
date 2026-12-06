@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
- * A reviewer's run settings: goose, in smart_approve, every permission denied, the run's
+ * A reviewer's run settings: goose, in smart_approve, only read-only shell commands granted, the run's
  * toolchain in its environment block, a goose configuration of the run's own, and the
  * reviewer's skills.
  */
@@ -52,6 +52,7 @@ class RolePoolsTests {
 		List<AcpSchema.PermissionOption> options = List.of(
 				new AcpSchema.PermissionOption("allow", "Allow", AcpSchema.PermissionOptionKind.ALLOW_ONCE),
 				new AcpSchema.PermissionOption("reject", "Reject", AcpSchema.PermissionOptionKind.REJECT_ONCE));
+		assertThat(settings.permissions()).isInstanceOf(ReadOnlyShell.class);
 		AcpSchema.PermissionOption decision = settings.permissions().decide("shell", options);
 		assertThat((decision != null) ? decision.kind() : null).isNotEqualTo(AcpSchema.PermissionOptionKind.ALLOW_ONCE);
 		assertThat(settings.timeout()).hasMinutes(15);
@@ -72,7 +73,7 @@ class RolePoolsTests {
 	@Test
 	void describesWhatTheReviewersAgentsRunWith() {
 		assertThat(this.pools.profile()).isEqualTo(new AgentProfile("goose", "gpt-5.6-terra", "smart_approve",
-				AgentProfile.Permissions.DENY, List.of("security-review", "org-standards"),
+				AgentProfile.Permissions.READ_ONLY, List.of("security-review", "org-standards"),
 				"https://github.com/acme/sdlc-standards@main", List.of()));
 	}
 

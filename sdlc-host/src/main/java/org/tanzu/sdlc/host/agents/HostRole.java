@@ -16,10 +16,11 @@ public enum HostRole {
 	CODER("goose", null, true, List.of("github"), List.of(), true),
 
 	/**
-	 * {@code sdlc-reviewer}: goose in {@code smart_approve}, every permission denied, reads
-	 * a commit and reports findings. In that mode goose runs read-only tools without asking
-	 * (the clone, the skills) and asks before editing files, running commands or using an
-	 * extension; the deny policy refuses every such request. (Codex in plan mode was the
+	 * {@code sdlc-reviewer}: goose in {@code smart_approve}, reads a commit and reports
+	 * findings. In that mode goose runs read-only tools without asking (the clone, the
+	 * skills) and asks before editing files, running commands or using an extension; the
+	 * host grants only shell commands that read the clone ({@link ReadOnlyShell}) and
+	 * refuses the rest. (Codex in plan mode was the
 	 * first choice; it speaks only the Responses API, which Tanzu AI Models doesn't serve.)
 	 */
 	REVIEWER("goose", "smart_approve", false, List.of("github"), List.of(), false),

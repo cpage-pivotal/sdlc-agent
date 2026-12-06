@@ -58,7 +58,7 @@ const profiles = {
   triage: { runtime: 'chat-client', model: FLASH, skills: [], mcpServers: [] },
   coder: { runtime: 'goose', model: FLASH, permissions: 'APPROVE', skills: [], mcpServers: [] },
   reviewer: {
-    runtime: 'goose', model: 'Qwen/Qwen3.8-27B-FP8', mode: 'smart_approve', permissions: 'DENY',
+    runtime: 'goose', model: 'Qwen/Qwen3.8-27B-FP8', mode: 'smart_approve', permissions: 'READ_ONLY',
     skills: ['security-review', 'org-standards'], skillsFrom: 'https://github.com/acme/sdlc-standards@main', mcpServers: [],
   },
   deployer: {

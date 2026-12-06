@@ -42,6 +42,12 @@ public record AgentProfile(String runtime, @Nullable String model, @Nullable Str
 		/** Every request is granted: the agent works unattended in its own container. */
 		APPROVE,
 
+		/**
+		 * Shell commands that only read the agent's workspace are granted, every other
+		 * request refused.
+		 */
+		READ_ONLY,
+
 		/** Every request is refused: the agent runs only what needs no permission. */
 		DENY
 

@@ -32,7 +32,8 @@ import org.tanzu.sdlc.host.toolchain.RunEnvironment;
  * <li>the role decides the MCP servers (the broker supplies their URL and the user's
  * credential), the mode and the permission policy; a goose that asks permission gets
  * a configuration of the run's own, which lets it load its skills
- * ({@link GoosePermissions});</li>
+ * ({@link GoosePermissions}), and may run shell commands that only read the clone
+ * ({@link ReadOnlyShell});</li>
  * <li>the agents get the role's skills ({@link SkillsProperties}), not the template's,
  * which would give every role the same ones;</li>
  * <li>sessions live as long as the run may stay idle, so the coder's session survives
@@ -82,7 +83,7 @@ public final class RolePools {
 			.mcpServers(this.role.mcpServers().stream().<McpServerSpec>map(n -> McpServerSpec.Http.provided(n, Map.of())).toList())
 			.skills(this.skills)
 			.mcp(t.toMcpSettings().withCredentials(credentials))
-			.permissions(this.role.autoApprove() ? PermissionPolicy.autoApprove() : PermissionPolicy.deny())
+			.permissions(permissions(workspace))
 			.filesystem(t.toFileSystemAccess())
 			.terminal(t.toTerminalAccess())
 			.environment(t.toEnvironmentSettings())
@@ -109,8 +110,21 @@ public final class RolePools {
 			.distinct()
 			.collect(Collectors.collectingAndThen(Collectors.joining(", "), s -> s.isEmpty() ? null : s));
 		return new AgentProfile(this.runtime.id(), blankToNull(this.template.model()), mode(),
-				this.role.autoApprove() ? AgentProfile.Permissions.APPROVE : AgentProfile.Permissions.DENY, skills,
+				this.role.autoApprove() ? AgentProfile.Permissions.APPROVE
+						: asksPermission() ? AgentProfile.Permissions.READ_ONLY : AgentProfile.Permissions.DENY,
+				skills,
 				skillsFrom, this.role.mcpServers());
+	}
+
+	/**
+	 * Every request granted for a role that works unattended; for a goose that asks, its
+	 * read-only shell commands ({@link ReadOnlyShell}); otherwise every request refused.
+	 */
+	private PermissionPolicy permissions(Path workspace) {
+		if (this.role.autoApprove()) {
+			return PermissionPolicy.autoApprove();
+		}
+		return asksPermission() ? new ReadOnlyShell(workspace.toAbsolutePath()) : PermissionPolicy.deny();
 	}
 
 	private @Nullable String mode() {

@@ -23,7 +23,8 @@ import org.springframework.ai.agent.ExecutionContext;
 import org.springframework.core.ParameterizedTypeReference;
 
 /**
- * A reviewer: one goose turn, in smart_approve with every permission denied, on a commit of
+ * A reviewer: one goose turn, in smart_approve with only read-only shell commands granted
+ * ({@link ReadOnlyShell}), on a commit of
  * the run's branch. The request's kind picks the reviewer, each its own agent with its
  * own session: the security and the standards reviews of a commit run at once, as two
  * tasks of the run, on one clone. Both apply the organization's skills, and the report
@@ -31,7 +32,7 @@ import org.springframework.core.ParameterizedTypeReference;
  *
  * <p>
  * The host gives the reviewer the diff, so it needs no shell to see the change; it reads
- * the rest of the clone with its own tools. A new session gets the whole change against
+ * the rest of the clone with its own tools and read-only commands. A new session gets the whole change against
  * the base branch. A session that reviewed an earlier commit of the branch gets only the
  * commits since, and the list of the files the whole change touches: it has the earlier
  * diff in its history already. A patch longer than {@link #MAX_DIFF} is left out, and

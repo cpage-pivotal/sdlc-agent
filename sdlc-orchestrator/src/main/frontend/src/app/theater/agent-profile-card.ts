@@ -11,6 +11,13 @@ const RUNTIMES: Record<string, string> = {
   'chat-client': 'Spring AI ChatClient',
 };
 
+/** How an agent's requests for permission are answered, by the profile's value. */
+const PERMISSIONS: Record<NonNullable<AgentProfile['permissions']>, string> = {
+  APPROVE: 'all granted: works unattended',
+  READ_ONLY: 'read-only shell commands granted, the rest denied',
+  DENY: 'all denied: read-only',
+};
+
 /** Triage without a model: the ticket is the brief, as written. */
 const DIRECT = 'direct';
 
@@ -42,7 +49,7 @@ const DIRECT = 'direct';
           }
           @if (p.permissions) {
             <dt>Permissions</dt>
-            <dd>{{ p.permissions === 'DENY' ? 'all denied: read-only' : 'all granted: works unattended' }}</dd>
+            <dd>{{ permissions[p.permissions] }}</dd>
           }
           <dt>Skills</dt>
           <dd>
@@ -165,6 +172,7 @@ export class AgentProfileCard {
   readonly phase = input<Phase>('idle');
 
   protected readonly direct = DIRECT;
+  protected readonly permissions = PERMISSIONS;
 
   protected readonly runtime = computed(() => {
     const id = this.profile()?.runtime ?? '';
