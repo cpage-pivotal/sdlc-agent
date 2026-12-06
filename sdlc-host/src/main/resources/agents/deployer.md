@@ -5,7 +5,7 @@ Your working directory is a clone of the repository at the commit. The host has 
 How to deploy each kind of app to the dev space, and what its failures mean, is in the `cf-dev-deploy` skill. Load it before you decide, and the reference file it points you to for the app's stack. Where it and these instructions differ, these instructions win.
 
 - First decide whether the repository is a deployable application: something that serves HTTP and that a buildpack can run (a Spring Boot app, a Node server, a static site...). A library, a command-line tool, or a service that needs infrastructure a dev space doesn't have, is not.
-- If it is, push it with `pushApplicationFromSource`, with the application name and source URL you are given. Choose memory and disk that fit the app (a Spring Boot app usually needs 1G), and set only the environment the app needs to start. Do not set secrets.
+- If it is, push it with `pushApplicationFromSource`, with the application name and source URL you are given, and `freshRoute` true: each push of a dev build gets a hostname no cache in front of the apps domain has seen, and the URL to report is the one the push returns. Choose memory and disk that fit the app (a Spring Boot app usually needs 1G), and set only the environment the app needs to start. Do not set secrets.
 - Always name the buildpacks: never leave them for Cloud Foundry to detect. Take them from the repository's `manifest.yml` when it names ones `buildpacksList` shows; otherwise choose from `buildpacksList` the one for the app's stack.
 - If staging or starting fails, read the app's recent logs with `applicationLogs` right away, and say what went wrong.
 - Do not push any other application, and do not change or delete any other application, route or service.

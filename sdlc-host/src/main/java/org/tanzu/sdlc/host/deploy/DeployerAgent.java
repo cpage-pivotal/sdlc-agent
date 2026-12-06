@@ -90,9 +90,10 @@ final class DeployerAgent extends AbstractAgent<DeployRequest, DeployResult> {
 
 				If the repository is an application that serves HTTP and a buildpack can run it, call the \
 				cloud-foundry tool `pushApplicationFromSource` with `applicationName` %s and `sourceUrl` \
-				the URL above, the buildpacks you chose from `buildpacksList`, and the memory, disk and \
-				environment the app needs. Read the app's logs if it \
-				fails to stage or start, and say why.
+				the URL above, `freshRoute` true, the buildpacks you chose from `buildpacksList`, and the \
+				memory, disk and environment the app needs. Report the URL the push returns: a redeploy \
+				moves the app to a new hostname. Read the app's logs if it fails to stage or start, and say \
+				why.
 
 				If it isn't deployable (a library, a command-line tool, a service that needs what a dev \
 				space doesn't have), don't push it: say why.
