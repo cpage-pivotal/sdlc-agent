@@ -159,6 +159,24 @@ class GitHubClientTests {
 	}
 
 	@Test
+	void deletesARejectedRunsBranchAsTheUserAndOneAlreadyGoneIsNoError() {
+		this.github.expect(requestTo(API + "/repos/octo/demo/git/refs/heads/sdlc/run-1"))
+			.andExpect(method(HttpMethod.DELETE))
+			.andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer gh-ada"))
+			.andRespond(withStatus(HttpStatus.NO_CONTENT));
+		this.github.expect(requestTo(API + "/repos/octo/demo/git/refs/heads/sdlc/run-1"))
+			.andExpect(method(HttpMethod.DELETE))
+			.andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT).contentType(MediaType.APPLICATION_JSON)
+				.body("""
+						{"message":"Reference does not exist"}"""));
+
+		this.client.deleteBranch("u-ada", "octo/demo", "sdlc/run-1");
+		this.client.deleteBranch("u-ada", "octo/demo", "sdlc/run-1");
+
+		this.github.verify();
+	}
+
+	@Test
 	void openingAgainAnswersThePullRequestAlreadyOpen() {
 		this.github.expect(requestTo(API + "/repos/octo/demo/pulls"))
 			.andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT).contentType(MediaType.APPLICATION_JSON).body("""

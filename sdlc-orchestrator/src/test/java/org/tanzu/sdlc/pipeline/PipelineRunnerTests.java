@@ -63,6 +63,8 @@ class PipelineRunnerTests {
 
 	private final List<Opened> opened = new CopyOnWriteArrayList<>();
 
+	private final List<String> deleted = new CopyOnWriteArrayList<>();
+
 	private final Recorder recorder = new Recorder();
 
 	private String runId;
@@ -122,6 +124,7 @@ class PipelineRunnerTests {
 					"https://dev-demo-run.apps.example.com");
 		});
 		assertThat(this.hosts.released).containsExactly("demo");
+		assertThat(this.deleted).isEmpty();
 		assertThat(this.hosts.coder.requests).hasSize(1);
 		assertThat(this.checkpoints.exists(this.runId)).isFalse();
 	}
@@ -199,6 +202,7 @@ class PipelineRunnerTests {
 		assertThat(outcome.comment()).isEqualTo("Not needed after all");
 		assertThat(this.opened).isEmpty();
 		assertThat(this.hosts.released).containsExactly("demo");
+		assertThat(this.deleted).containsExactly("alice acme/demo sdlc/" + this.runId);
 	}
 
 	@Test
@@ -313,7 +317,8 @@ class PipelineRunnerTests {
 		PipelineGraph graph = new PipelineGraph(new DirectTriage(), (userId, draft) -> {
 			this.opened.add(new Opened(userId, draft));
 			return new PullRequest(7, "https://github.com/acme/demo/pull/7", "open", false, true);
-		}, this.checkpoints, new PipelineProperties(3, false));
+		}, (userId, repository, branch) -> this.deleted.add(userId + " " + repository + " " + branch), this.checkpoints,
+				new PipelineProperties(3, false));
 		return new PipelineRunner(graph, (runId, ownerId) -> this.hosts, this.tokens, this.checkpoints,
 				List.of(this.recorder));
 	}

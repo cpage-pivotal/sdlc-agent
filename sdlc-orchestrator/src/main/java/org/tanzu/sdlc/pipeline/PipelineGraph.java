@@ -51,7 +51,8 @@ import org.springframework.core.ParameterizedTypeReference;
  *     → openPullRequest   approved: GitHub, as the user → PipelineOutcome
  *     ↺ implement         changes requested (the approver's comment)
  *     → cleanup           rejected
- *  → cleanup       every host releases the run; the deployer deletes the dev app
+ *  → cleanup       every host releases the run; the deployer deletes the dev app; a
+ *                  rejected run's branch is deleted
  * </pre>
  *
  * <p>
@@ -112,14 +113,17 @@ public class PipelineGraph {
 
 	private final PullRequests pullRequests;
 
+	private final Branches branches;
+
 	private final CheckpointStore checkpoints;
 
 	private final PipelineProperties properties;
 
-	public PipelineGraph(Triage triage, PullRequests pullRequests, CheckpointStore checkpoints,
+	public PipelineGraph(Triage triage, PullRequests pullRequests, Branches branches, CheckpointStore checkpoints,
 			PipelineProperties properties) {
 		this.triage = triage;
 		this.pullRequests = pullRequests;
+		this.branches = branches;
 		this.checkpoints = checkpoints;
 		this.properties = properties;
 	}
@@ -292,8 +296,9 @@ public class PipelineGraph {
 		}
 
 		/**
-		 * Every host releases the run. Never fails the run: a host that can't be reached
-		 * releases it once it has been idle long enough.
+		 * Every host releases the run, and a rejected run's branch is deleted. Never fails
+		 * the run: a host that can't be reached releases it once it has been idle long
+		 * enough.
 		 */
 		PipelineOutcome cleanup(PipelineOutcome outcome, ExecutionContext context) {
 			try {
@@ -305,7 +310,22 @@ public class PipelineGraph {
 				}
 				logger.warn("Could not release run " + this.runId + " on the hosts", ex);
 			}
+			if (outcome.result() == PipelineOutcome.Result.REJECTED && isRunBranch(outcome)) {
+				try {
+					PipelineGraph.this.branches.delete(this.ownerId, outcome.repo().fullName(), outcome.branch());
+				}
+				catch (RuntimeException ex) {
+					logger.warn("Could not delete the branch " + outcome.branch() + " of rejected run " + this.runId,
+							ex);
+				}
+			}
 			return outcome;
+		}
+
+		/** A branch the run made: never the base branch, nor one without the runs' prefix. */
+		private static boolean isRunBranch(PipelineOutcome outcome) {
+			String branch = outcome.branch();
+			return branch != null && branch.startsWith("sdlc/") && !branch.equals(outcome.repo().baseBranch());
 		}
 
 		/**

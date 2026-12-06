@@ -23,7 +23,7 @@ class PipelineConfiguration {
 	@Bean
 	PipelineGraph pipelineGraph(Triage triage, GitHubClient github, JdbcCheckpointStore checkpoints,
 			PipelineProperties properties) {
-		return new PipelineGraph(triage, github::openPullRequest, checkpoints, properties);
+		return new PipelineGraph(triage, github::openPullRequest, github::deleteBranch, checkpoints, properties);
 	}
 
 	@Bean

@@ -150,6 +150,25 @@ public class GitHubClient {
 		}
 	}
 
+	/**
+	 * Deletes a branch, as the user. A branch already gone is no error.
+	 */
+	public void deleteBranch(String userId, String fullName, String branch) {
+		try {
+			this.client.delete()
+				.uri(uri("/repos/" + fullName + "/git/refs/heads/" + branch))
+				.headers(as(userId))
+				.retrieve()
+				.toBodilessEntity();
+		}
+		catch (GitHubException ex) {
+			// GitHub answers 422 "Reference does not exist" for a branch that is gone
+			if (ex.status() != 404 && ex.status() != 422) {
+				throw ex;
+			}
+		}
+	}
+
 	private Optional<PullRequest> open(String userId, PullRequestDraft draft) {
 		JsonNode existing = get(userId, "/repos/" + draft.repository() + "/pulls?state=open&head="
 				+ GitHubNames.owner(draft.repository()) + ":" + draft.head() + "&base=" + draft.base());
