@@ -77,10 +77,12 @@ const DIRECT = 'direct';
       width: 300px;
       padding: 14px 16px;
       border-radius: 16px;
-      background: var(--sf-stage-raised);
+      /* Lighter than the stage and its pills, edged like its paths, and lifted off them */
+      background: var(--sf-stage-floor);
+      border: 1.5px solid var(--sf-stage-edge);
       box-shadow:
-        inset 0 0 0 1px var(--sf-stage-line),
-        0 8px 24px rgb(0 0 0 / 0.35);
+        0 12px 32px rgb(0 0 0 / 0.55),
+        0 0 0 6px color-mix(in srgb, var(--sf-stage) 60%, transparent);
       color: var(--sf-on-stage);
       font-size: 13px;
       line-height: 18px;
@@ -90,7 +92,9 @@ const DIRECT = 'direct';
       display: flex;
       align-items: baseline;
       gap: 8px;
-      margin-bottom: 10px;
+      margin: 0 -16px 10px;
+      padding: 0 16px 10px;
+      border-bottom: 1px solid var(--sf-stage-line);
     }
     .name {
       color: #fff;
