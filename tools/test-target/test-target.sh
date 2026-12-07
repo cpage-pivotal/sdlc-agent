@@ -1,30 +1,61 @@
 #!/usr/bin/env bash
-# The pipeline's acceptance-test target, santas-workshop: put a repository back in its baseline state, or make
-# a new one in that state. See README.md next to this script.
+# The pipeline's acceptance-test targets: put a repository back in its baseline state, or make a new one in
+# that state. See README.md next to this script.
 #
-#   test-target.sh reset  [OWNER/REPO] [--dry-run]   default cpage-pivotal/santas-workshop
-#   test-target.sh mirror OWNER/REPO [--private]
+#   test-target.sh reset  [OWNER/REPO] [--target NAME] [--dry-run]   default cpage-pivotal/santas-workshop
+#   test-target.sh mirror OWNER/REPO [--target NAME] [--private]
 #
-# The baseline is santas-workshop.bundle (one commit, tag `baseline`) and the issues in issues/*.md, so neither
+# A target is a directory here: santas-workshop (Spring) or santas-workshop-ng (Angular). Which one a
+# repository gets follows from its baseline tag, its name or --target.
+#
+# A target holds baseline.bundle (one commit, tag `baseline`) and the issues in issues/*.md, so neither
 # command needs the original repository. Needs gh (signed in, with rights to push and to manage issues) and git.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-BUNDLE="$HERE/santas-workshop.bundle"
-ISSUES="$HERE/issues"
 DEFAULT_REPO=cpage-pivotal/santas-workshop
 DRY=0
+TARGET=""
+BUNDLE=""
+ISSUES=""
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2; }
+die() { echo "✗ $*" >&2; exit 1; }
 say() { echo "• $*"; }
 run() { if ((DRY)); then echo "  (dry run) $*"; else "$@"; fi; }
 
-# A temporary repository holding the baseline commit; prints its directory
+targets() { local d; for d in "$HERE"/*/; do [[ -f "$d/baseline.bundle" ]] && basename "$d"; done; }
+is_target() { [[ -n "$1" && "$1" != */* && -f "$HERE/$1/baseline.bundle" ]]; }
+
+# A temporary repository holding a bundle's baseline commit; prints its directory
 baseline_repo() {
   local dir; dir=$(mktemp -d)
   git -C "$dir" init -q
-  git -C "$dir" fetch -q "$BUNDLE" 'refs/tags/baseline:refs/tags/baseline'
+  git -C "$dir" fetch -q "$1" 'refs/tags/baseline:refs/tags/baseline'
   echo "$dir"
+}
+
+# Sets TARGET, BUNDLE and ISSUES for a repository. A reset force-pushes, so a repository whose baseline tag,
+# name or --target point at different targets is refused, as is one that none of them identifies.
+use_target() {
+  local repo=$1 wanted=$2 named="" tagged="" sha t dir
+  [[ -z "$wanted" ]] || is_target "$wanted" || die "no target '$wanted'; there are: $(targets | xargs)"
+  is_target "${repo#*/}" && named=${repo#*/}
+  sha=$(gh api "repos/$repo/commits/baseline" --jq .sha 2>/dev/null) || sha=""
+  if [[ -n "$sha" ]]; then
+    for t in $(targets); do
+      dir=$(baseline_repo "$HERE/$t/baseline.bundle")
+      [[ "$(git -C "$dir" rev-parse 'baseline^{commit}')" == "$sha" ]] && tagged=$t
+      rm -rf "$dir"
+    done
+  fi
+  TARGET=${tagged:-${wanted:-$named}}
+  [[ -n "$TARGET" ]] || die "can't tell which target $repo is; pass --target ($(targets | xargs))"
+  for t in "$wanted" "$named"; do
+    [[ -z "$t" || "$t" == "$TARGET" ]] || die "$repo looks like $TARGET and also like $t; not touching it"
+  done
+  BUNDLE="$HERE/$TARGET/baseline.bundle"
+  ISSUES="$HERE/$TARGET/issues"
 }
 
 field() { awk -v k="$1" 'NR>1 && /^---$/{exit} $0 ~ "^"k": "{sub("^"k": ",""); print; exit}' "$2"; }
@@ -41,7 +72,7 @@ ensure_labels() {
 
 push_baseline() {
   local repo=$1 dir sha current
-  dir=$(baseline_repo)
+  dir=$(baseline_repo "$BUNDLE")
   sha=$(git -C "$dir" rev-parse 'baseline^{commit}')
   current=$(gh api "repos/$repo/commits/main" --jq .sha 2>/dev/null) || current=""
   if [[ "$current" == "$sha" ]]; then
@@ -87,7 +118,8 @@ sync_issues() {
 reset() {
   local repo=$1 pr ref
   gh repo view "$repo" --json name >/dev/null
-  say "resetting $repo"
+  use_target "$repo" "$2"
+  say "resetting $repo to the $TARGET baseline"
   # The pipeline's pull requests and branches: sdlc/<runId>
   for pr in $(gh pr list -R "$repo" --state open --limit 200 --json number,headRefName \
       --jq '.[] | select(.headRefName | startswith("sdlc/")) | .number'); do
@@ -106,9 +138,9 @@ reset() {
 
 mirror() {
   local repo=$1 visibility=$2
-  say "creating $repo ($visibility)"
-  gh repo create "$repo" "--$visibility" \
-    --description "Santa's Workshop: a small Spring Boot app for the elves" >/dev/null
+  use_target "$repo" "$3"
+  say "creating $repo ($visibility) from $TARGET"
+  gh repo create "$repo" "--$visibility" --description "$(cat "$HERE/$TARGET/description")" >/dev/null
   push_baseline "$repo"
   ensure_labels "$repo"
   sync_issues "$repo"
@@ -126,15 +158,21 @@ dev_apps() {
 
 [[ $# -ge 1 ]] || usage
 cmd=$1; shift
-case "$cmd" in
-  reset)
-    repo=$DEFAULT_REPO
-    for a in "$@"; do case "$a" in --dry-run) DRY=1 ;; -*) usage ;; *) repo=$a ;; esac; done
-    reset "$repo" ;;
-  mirror)
-    repo=""; visibility=public
-    for a in "$@"; do case "$a" in --private) visibility=private ;; -*) usage ;; *) repo=$a ;; esac; done
-    [[ -n "$repo" ]] || usage
-    mirror "$repo" "$visibility" ;;
-  *) usage ;;
-esac
+[[ "$cmd" == reset || "$cmd" == mirror ]] || usage
+repo=""; target=""; visibility=public
+while (($#)); do
+  case "$1" in
+    --target) [[ $# -ge 2 ]] || usage; target=$2; shift ;;
+    --dry-run) [[ "$cmd" == reset ]] || usage; DRY=1 ;;
+    --private) [[ "$cmd" == mirror ]] || usage; visibility=private ;;
+    -*) usage ;;
+    *) repo=$1 ;;
+  esac
+  shift
+done
+if [[ "$cmd" == reset ]]; then
+  reset "${repo:-$DEFAULT_REPO}" "$target"
+else
+  [[ -n "$repo" ]] || usage
+  mirror "$repo" "$visibility" "$target"
+fi
