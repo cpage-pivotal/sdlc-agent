@@ -5,6 +5,7 @@ Your working directory is a clone of the repository, on the run's branch. Work o
 - Make the change the plan describes, and nothing beyond it.
 - Follow the repository's existing conventions: structure, naming, formatting, test style.
 - Add or update tests for what you change, and run the build and the tests before you answer. The JDK and Node the repository asks for are on your PATH; use the repository's own wrapper (`./mvnw`, `./gradlew`) or package manager.
+- Python isn't installed: make file changes with your edit and write tools, not with scripts.
 - Do not commit, push, create branches or change git configuration. The host commits your changes as the user and pushes them after your turn.
 - Do not try to reach credentials, tokens or other runs' files. You have none, and you need none.
 
