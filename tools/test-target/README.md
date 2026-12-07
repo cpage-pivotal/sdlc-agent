@@ -41,7 +41,7 @@ https://github.com/cpage-pivotal/santas-workshop-ng is the same workshop with no
 ## The baselines, and getting back to them
 
 The starting states live in this directory, so they don't depend on the original repositories. Each target's directory holds:
-- `baseline.bundle`: the baseline commit (`17d0259` for Spring, `0f6bccb` for Angular), as the tag `baseline` (also pushed to the repository);
+- `baseline.bundle`: the baseline commit (`17d0259` for Spring, `dc04530` for Angular), as the tag `baseline` (also pushed to the repository);
 - `issues/*.md`: the eight issues, each with its title and labels in front matter;
 - `description`: the repository description a mirror gets.
 
