@@ -4,6 +4,8 @@ A ticket goes in; a reviewed, deployed and approved pull request comes out.
 
 SDLC Agent is a change pipeline of AI coding agents on Cloud Foundry. A coder implements a GitHub issue (or a free-text ticket), independent security and standards reviewers check each commit, findings go back to the coder until nothing is blocking, a deployer pushes the change to a dev space, and a human approves before the pull request opens. Every external action runs as the signed-in user.
 
+> **Built with [Spring AI Agent](https://github.com/spring-projects-experimental/spring-ai-agent).** The pipeline is a Spring AI Agent graph, every stage is a Spring AI `Agent`, and the agents in other apps are called over A2A through Spring AI Agent's A2A modules. See [How it uses Spring AI Agent](#how-it-uses-spring-ai-agent).
+
 ![A run in progress: the security reviewer sends a HIGH finding back to the coder](docs/images/run-review-loop.png)
 
 ## The pipeline
@@ -67,8 +69,25 @@ Each agent role runs in its own Cloud Foundry app (an *agent host*), reached fro
 
 - **Identity.** Users sign in with Keycloak (OIDC). The orchestrator passes the user's token to the hosts, which accept only tokens issued to it. Hosts exchange that token with a credential broker for the user's GitHub and Cloud Foundry credentials, so clones, commits, pushes, deploys and pull requests are all done as the user. Before a run starts, the UI checks that the user has granted the broker every system the run needs.
 - **Agents.** The hosts drive coding agents (goose, OpenCode) over ACP with [spring-ai-acp-harness-client](https://github.com/spring-ai-community/spring-ai-acp-harness-client). Their progress (plans, tool calls, context use) streams back over A2A to the orchestrator, then over SSE to the UI.
-- **Orchestration.** The pipeline is a Spring AI Agent graph with checkpoints in Postgres, so a run waiting for approval survives restarts.
+- **Orchestration.** The pipeline is a [Spring AI Agent](https://github.com/spring-projects-experimental/spring-ai-agent) graph with checkpoints in Postgres, so a run waiting for approval survives restarts.
 - **Workspaces.** The coder and deployer keep their clones on block-storage volumes. Each run gets the JDK and Node versions its repository asks for.
+
+### How it uses Spring AI Agent
+
+[Spring AI Agent](https://github.com/spring-projects-experimental/spring-ai-agent) (`org.springframework.experimental.ai`, 0.8.0) gives Spring AI a common `Agent` abstraction, a graph to compose agents in, and checkpointing. This project is built on it from end to end:
+
+| Spring AI Agent | Where it's used |
+|---|---|
+| `GraphAgent`, `AgentNodes` | The pipeline itself ([`PipelineGraph`](sdlc-orchestrator/src/main/java/org/tanzu/sdlc/pipeline/PipelineGraph.java)): triage → implement → reviews → deploy → approve → pull request, with the review loop as a graph edge. |
+| `AgentNodes.parallel` with `SelectionPolicy.all()` | The security and standards reviews of a commit, run at once. |
+| `InteractionRequiredException` and resume | The approval step: the run interrupts with the approval packet and resumes with the approver's decision. |
+| `CheckpointFeature`, `CheckpointStore` | A `JdbcCheckpointStore` on Postgres, so a run waiting for approval outlives an orchestrator restart. |
+| `ChatClientAgent` | Triage: a chat model turns the ticket into a plan. |
+| `spring-ai-agent-a2a-client` (`A2ARemoteAgent`) | Each agent host appears in the graph as an ordinary `Agent` node, called over A2A. |
+| `spring-ai-agent-a2a-server` (`ConvertingAgent`) | Each host serves its agent over A2A. |
+| `AgentEvent`, `ModelFrameEvent`, `NodeEvent` | Agents' progress (plans, tool calls, context use) streamed to the UI. |
+
+The coding agents themselves are Spring AI `Agent`s too: `AcpHarnessAgent`, from [spring-ai-acp-harness-client](https://github.com/spring-ai-community/spring-ai-acp-harness-client), drives goose or OpenCode over ACP. What the A2A modules don't cover yet (SSE streaming, the caller's identity on the server, forwarding progress events) is in `a2a-agent-bridge`, written to be proposed upstream.
 
 ### Modules
 
@@ -132,6 +151,7 @@ cf push --vars-file vars.yaml
 
 ## Related
 
+- [Spring AI Agent](https://github.com/spring-projects-experimental/spring-ai-agent): the agent abstraction, graph, checkpoints and A2A modules this project is built on.
 - [sdlc-standards](https://github.com/cpage-pivotal/sdlc-standards): the organization's security and coding standards, as skills the reviewers and deployer load.
 - [spring-ai-acp-harness-client](https://github.com/spring-ai-community/spring-ai-acp-harness-client): Spring AI client for ACP coding agents.
 - [goose-supply-buildpack](https://github.com/cpage-pivotal/goose-supply-buildpack) and [opencode-supply-buildpack](https://github.com/cpage-pivotal/opencode-supply-buildpack): put the agents in the hosts' containers.
