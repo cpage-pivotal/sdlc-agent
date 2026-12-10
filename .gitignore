@@ -30,3 +30,6 @@ sdlc-orchestrator/src/main/frontend/.angular/
 tools/media/refs/
 tools/media/candidates/
 __pycache__/
+
+# The working plan: names lab infrastructure, kept local
+PLAN.md
