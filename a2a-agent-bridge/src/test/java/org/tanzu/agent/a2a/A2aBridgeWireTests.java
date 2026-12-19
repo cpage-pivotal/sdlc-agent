@@ -181,11 +181,12 @@ class A2aBridgeWireTests {
 		assertThat(blocked.failure()).hasStackTraceContaining("Authentication failed");
 		assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
 
-		// A streamed call's HTTP error goes to the client's streaming error handler, which
-		// A2ANativeRemoteAgent doesn't set: the run only fails when its timeout expires
-		// (PLAN.md, work item F)
+		// A streamed call's HTTP error fails the run at once too, not when its timeout
+		// expires (fixed in Spring AI Agent 0.8.1)
+		start = System.nanoTime();
 		Outcome streamed = run(remote, new Request("echo", text), streaming());
-		assertThat(streamed.failure()).hasStackTraceContaining("did not end its task within");
+		assertThat(streamed.failure()).hasStackTraceContaining("Authentication failed");
+		assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
 
 		assertThat(ScriptedAgent.probes).doesNotContainKey(text);
 	}

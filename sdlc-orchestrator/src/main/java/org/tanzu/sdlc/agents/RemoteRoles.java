@@ -44,10 +44,9 @@ import org.springframework.web.util.UriComponentsBuilder;
  * branch is pushed after every turn).
  *
  * <p>
- * The host's agent card is read before every call. That is a cheap liveness check: a
- * streamed A2A call that can't connect is never failed by the client (PLAN.md, F), so
- * without it a host that is down would hold the run until the call's timeout. The card
- * says which path the host serves A2A at; the host and port are always the configured
+ * The host's agent card is read before every call. That is a cheap liveness check, which
+ * fails the stage as {@value #HOST_UNAVAILABLE} before the call is made. The card says
+ * which path the host serves A2A at; the host and port are always the configured
  * ones, so the user's token goes nowhere else. The card also says what the host's agents
  * run with ({@link AgentProfile}), which the run records.
  */

@@ -74,7 +74,7 @@ Each agent role runs in its own Cloud Foundry app (an *agent host*), reached fro
 
 ### How it uses Spring AI Agent
 
-[Spring AI Agent](https://github.com/spring-projects-experimental/spring-ai-agent) (`org.springframework.experimental.ai`, 0.8.0) gives Spring AI a common `Agent` abstraction, a graph to compose agents in, and checkpointing. This project is built on it from end to end:
+[Spring AI Agent](https://github.com/spring-projects-experimental/spring-ai-agent) (`org.springframework.experimental.ai`, 0.8.1) gives Spring AI a common `Agent` abstraction, a graph to compose agents in, and checkpointing. This project is built on it from end to end:
 
 | Spring AI Agent | Where it's used |
 |---|---|

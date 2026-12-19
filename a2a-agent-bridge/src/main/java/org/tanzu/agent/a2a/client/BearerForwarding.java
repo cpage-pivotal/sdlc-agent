@@ -22,10 +22,16 @@ import org.springframework.util.StringUtils;
  * streamed or not, reading and cancelling a task.
  *
  * <p>
- * {@code A2ANativeRemoteAgent} calls its client without a {@code ClientCallContext}, so
- * the token can't travel with a call: the interceptor is bound to one user's token
- * supplier, and a remote agent node is built per run with the run owner's tokens. The
- * supplier is asked on every call, so it can refresh an expiring token.
+ * The interceptor is bound to one user's token supplier, and a remote agent node is built
+ * per run with the run owner's tokens. The supplier is asked on every call, so it can
+ * refresh an expiring token.
+ *
+ * <p>
+ * Spring AI Agent 0.8.1 added {@code callContext(..)}, a per-call
+ * {@code ClientCallContext}, but {@code A2ANativeRemoteAgent} still cancels a task without
+ * it: a bearer sent that way would be missing from {@code tasks/cancel}, and cancelling a
+ * run would leave the remote task running. Until it is passed there too, the interceptor
+ * stays.
  *
  * <pre class="code">
  * A2ARemoteAgent.builder(card)

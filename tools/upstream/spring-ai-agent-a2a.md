@@ -5,6 +5,12 @@ Checked on 2026-12-05 against spring-ai-agent `main` (`6801e18`, nothing in the 
 
 Already fixed upstream, so not proposed: a2a-java 1.5.0.Final (#1249) added builder setters for `DefaultRequestHandler`'s blocking waits, with production defaults (30 s / 5 s instead of 5 s / 2 s). Spring AI Agent 0.8.0 and the bridge are on 1.4.0.Final; the bridge can drop its reflection once both move to 1.5.
 
+**Status on 0.8.1 (2026-12-19).** The project is on Spring AI Agent 0.8.1.
+- 1 is fixed: a streamed call's error fails the run at once (`A2aBridgeWireTests` asserts it).
+- 3, client side: `callContext(..)` adds a per-call `ClientCallContext`, but `ResponseConsumer.cancelTask()` still calls `cancelTask` without it, so a bearer sent that way is missing from `tasks/cancel`. `BearerForwarding` stays until it is passed there too; worth a small follow-up issue or pull request.
+- 2, partly: `AgentExecutorAdapter` gained an `eventsTranslator` hook, on which `ProgressForwardingExecutor`'s progress could be rebuilt. Failure reasons, the caller registry and cancel-safe batching are still the bridge's.
+- 3 server side and 4 are still open in Spring AI Agent's own JSON-RPC endpoint (`spring-ai-agent-a2a-server-jsonrpc`): it builds every `ServerCallContext` with `UnauthenticatedUser`, and its request handler has `authorizationRequired(false)`, an in-memory task store and a fixed 120 s completion wait. The bridge's server stays.
+
 1 is a bug with a small fix, for which a pull request is offered; 2 and 3 are API proposals for discussion first; 4 goes to spring-ai-a2a.
 
 ---
