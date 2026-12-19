@@ -1,6 +1,6 @@
 /**
  * Spring AI Agent {@code Agent}s over A2A, both ways: the parts Spring AI Agent's own A2A
- * modules ({@code spring-ai-agent-a2a-client} and {@code -server}, 0.8.0) leave to the
+ * modules ({@code spring-ai-agent-a2a-client} and {@code -server}, 0.8.1) leave to the
  * application.
  *
  * <p>
