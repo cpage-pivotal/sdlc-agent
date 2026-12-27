@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
  * Ticket in, reviewed and approved pull request out.
  *
  * <p>
- * A Spring AI Agent graph drives ACP coding agents (goose: the coder, two read-only
+ * A Spring AI Agent graph drives ACP coding agents (the coder, two read-only
  * reviewers and the deployer) through triage, implementation, review, a dev deploy and a
  * human approval, then opens the pull request as the user who started the run. The
  * agents run on their own hosts ({@code sdlc-host}), which the graph's remote nodes reach

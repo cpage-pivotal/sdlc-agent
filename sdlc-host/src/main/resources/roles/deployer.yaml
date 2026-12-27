@@ -1,0 +1,14 @@
+# The deployer's agent: goose, unattended in its own container. It pushes a dev build through
+# cloud-foundry-mcp, as the user.
+spring:
+  ai:
+    acp:
+      harness:
+        runtime: goose
+        permissions:
+          policy: auto-approve
+        mcp-servers:
+          # A broker target system: the broker supplies the URL and the user's credential, behind acp-spring's
+          # loopback proxy
+          - name: cloud-foundry
+            auth: provided

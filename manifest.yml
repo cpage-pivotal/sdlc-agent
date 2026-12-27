@@ -19,8 +19,10 @@
 # Without one, triage takes the catalog's first CHAT model and a host its first TOOLS model.
 #
 # Inkling always runs with reasoning_effort "low" (its default is high). goose can't send that for it, so a
-# host on Inkling runs OpenCode (SDLC_HOST_RUNTIME, and the opencode-supply-buildpack), which sends the
-# model's options from OPENCODE_CONFIG_CONTENT: its entry under OpenCode's "acp" endpoint.
+# host on Inkling runs OpenCode.
+#
+# What each host's agents run on (runtime, mode, permissions, MCP servers) is in sdlc-host's roles/<role>.yaml,
+# picked by SDLC_HOST_ROLE. The app needs that runtime's supply buildpack here.
 
 applications:
   - name: sdlc-agent
@@ -68,7 +70,6 @@ applications:
     # One block volume per container: stays at 1 instance, default (stop/start) deploys
     instances: 1
     buildpacks:
-      - https://github.com/cpage-pivotal/goose-supply-buildpack
       - https://github.com/cpage-pivotal/opencode-supply-buildpack
       - java_buildpack_offline
     health-check-type: http
@@ -91,10 +92,8 @@ applications:
       # Only tokens issued to the orchestrator (azp) are accepted
       SDLC_ORCHESTRATOR_CLIENT_ID: ((oidc-client-id))
       SDLC_HOST_ROLE: coder
-      # Inkling, on OpenCode, with reasoning_effort "low" (see Models, above)
+      # On OpenCode, with reasoning_effort "low" (roles/coder.yaml)
       ACP_MODEL: thinkingmachines/Inkling-2-Mini
-      SDLC_HOST_RUNTIME: opencode
-      OPENCODE_CONFIG_CONTENT: '{"provider":{"acp":{"models":{"thinkingmachines/Inkling-2-Mini":{"options":{"reasoningEffort":"low"}}}}}}'
 
   - name: sdlc-reviewer
     path: sdlc-host/target/sdlc-host-0.1.0-SNAPSHOT-exec.jar

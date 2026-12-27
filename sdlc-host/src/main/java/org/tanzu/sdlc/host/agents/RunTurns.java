@@ -113,7 +113,7 @@ public final class RunTurns {
 		HostRun run = turn.run();
 		AcpHarnessClientPool pool = run.pool(() -> this.pools.create(run.workspace().repository(),
 				run.workspace().runtimeHome(), environment(turn),
-				this.delegations.mcpCredentials(run.id(), run.ownerId(), this.role.mcpServers()), this.sessionTtl));
+				this.delegations.mcpCredentials(run.id(), run.ownerId(), this.pools.mcpServers()), this.sessionTtl));
 		ToolCallLog toolCalls = run.toolCalls(agentName);
 		AcpHarnessAgent<String, O> agent = run.agent(agentName,
 				() -> AcpHarnessAgent.builder(pool, String.class, answerType)

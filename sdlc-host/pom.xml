@@ -48,8 +48,9 @@
         </dependency>
 
         <!--
-          The ACP agents. Every role runs goose (the reviewers read-only); sdlc.host.runtime can put a host on OpenCode. Nothing uses the starters' single auto-configured client
-          (AcpAutoConfiguration is excluded in application.yaml); the host builds one pool per run.
+          The ACP agents: goose and OpenCode. roles/<role>.yaml picks a role's. Nothing uses the starters' single
+          auto-configured client (AcpAutoConfiguration is excluded in application.yaml); the host builds one pool
+          per run.
         -->
         <dependency>
             <groupId>org.springaicommunity</groupId>

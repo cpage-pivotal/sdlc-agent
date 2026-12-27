@@ -17,6 +17,7 @@ import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientPool;
 import org.springaicommunity.acp.harness.config.AcpHarnessOptions;
+import org.springaicommunity.acp.harness.config.UnsupportedAcpHarnessOptionException;
 import org.springaicommunity.acp.harness.event.AcpHarnessEvent;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime.PortableOption;
 import org.springaicommunity.acp.harness.session.AcpHarnessSession;
@@ -60,6 +61,8 @@ public class Questions implements DisposableBean {
 	private static final Duration WIND_DOWN = Duration.ofSeconds(10);
 
 	private static final int DELETE_ATTEMPTS = 6;
+
+	private static final String NOT_READ_ONLY = "This agent could not be put in a mode that only reads.";
 
 	private final HostRole role;
 
@@ -117,6 +120,11 @@ public class Questions implements DisposableBean {
 		catch (TaskFailedException ex) {
 			return new AgentAnswer(Outcome.FAILED, Objects.requireNonNullElse(ex.getMessage(), "It failed."));
 		}
+		catch (UnsupportedAcpHarnessOptionException ex) {
+			// A role whose sessions must have what they ask for (on-unsupported: fail)
+			logger.warn("A question's session can't have what it needs; not asking it", ex);
+			return new AgentAnswer(Outcome.UNAVAILABLE, NOT_READ_ONLY);
+		}
 		catch (RuntimeException ex) {
 			logger.warn("Question " + question.id() + " to the " + question.agent() + " of run " + runId + " failed",
 					ex);
@@ -154,7 +162,7 @@ public class Questions implements DisposableBean {
 		HostRun asked = (run != null) ? run : this.runs.open(runId, user);
 		try (HostRun.Task task = asked.begin()) {
 			// The fork's own route to its MCP servers needs a delegation that hasn't expired
-			this.delegations.require(runId, user, this.role.mcpServers());
+			this.delegations.require(runId, user, this.pools.mcpServers());
 			AcpHarnessOptions options = AcpHarnessOptions.builder().mode(mode).timeout(this.timeout).build();
 			String prompt = prompt(asked, user, question);
 			if (pool != null && source != null) {
@@ -186,7 +194,7 @@ public class Questions implements DisposableBean {
 			String prompt, Open current) {
 		try (AcpHarnessClientPool pool = this.pools.createForQuestion(run.workspace().questions(),
 				run.workspace().questions().resolve(".home"),
-				this.delegations.mcpCredentials(run.id(), user.id(), this.role.mcpServers()), this.timeout.multipliedBy(2))) {
+				this.delegations.mcpCredentials(run.id(), user.id(), this.pools.mcpServers()), this.timeout.multipliedBy(2))) {
 			AcpHarnessSession session = pool.openSession(RunTurns.QUESTION_PREFIX + question.id(), user.principal());
 			try {
 				return prompt(pool, session, user, options, AgentInstructions.load(question.agent())
@@ -216,7 +224,7 @@ public class Questions implements DisposableBean {
 		if (!Objects.equals(applied, options.mode())) {
 			// The mode is what makes the session read-only, so without it there is no asking
 			logger.warn("A question's session is in mode " + applied + ", not " + options.mode() + "; not asking it");
-			return new AgentAnswer(Outcome.UNAVAILABLE, "This agent could not be put in a mode that only reads.");
+			return new AgentAnswer(Outcome.UNAVAILABLE, NOT_READ_ONLY);
 		}
 		StringBuilder text = new StringBuilder();
 		AcpHarnessEvent last = pool.prompt()

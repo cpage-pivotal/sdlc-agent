@@ -120,7 +120,11 @@ class PipelineWireTests {
 		// A turn takes a while, so that the two reviews of a commit overlap only if they run at once
 		reviewer = Host.start("reviewer", tmp,
 				// goose's titles for loading each review's skill: a review whose skill wasn't loaded fails
+				// Nor does a reviewer run that can't have its mode, model or provider (roles/reviewer.yaml)
 				() -> ScriptedAcpAgent.builder()
+					.select("provider", "provider", "openai", "openai")
+					.select("model", "model", "gpt-5.6-terra", "gpt-5.6-terra")
+					.select("mode", "mode", "auto", "auto", "approve", "smart_approve")
 					.promptDelay(Duration.ofMillis(500))
 					.toolCall("load skill · security-review")
 					.toolCall("load skill · org-standards")

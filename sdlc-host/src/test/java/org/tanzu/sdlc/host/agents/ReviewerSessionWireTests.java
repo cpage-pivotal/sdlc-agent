@@ -79,8 +79,12 @@ class ReviewerSessionWireTests {
 	}
 
 	static AgentConnector agentConnector() {
+		// A reviewer that can't have its mode, model or provider doesn't run (roles/reviewer.yaml).
 		// goose's titles for loading each review's skill: a review whose skill wasn't loaded fails
 		return TestHosts.scripted(() -> ScriptedAcpAgent.builder()
+			.select("provider", "provider", "openai", "openai")
+			.select("model", "model", "gpt-5.6-terra", "gpt-5.6-terra")
+			.select("mode", "mode", "auto", "auto", "approve", "smart_approve")
 			.toolCall("load skill · security-review")
 			.toolCall("load skill · org-standards")
 			.reply(REVIEW)

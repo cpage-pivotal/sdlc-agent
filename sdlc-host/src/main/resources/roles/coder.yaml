@@ -1,0 +1,16 @@
+# The coder's agent: OpenCode, unattended in its own container. It changes the run's branch; the host commits
+# and pushes.
+spring:
+  ai:
+    acp:
+      harness:
+        runtime: opencode
+        permissions:
+          policy: auto-approve
+        runtimes:
+          opencode:
+            env:
+              # Inkling always runs with reasoning_effort "low" (its default is high). goose can't send that for
+              # it; OpenCode sends the model's options from here, on its entry under the "acp" endpoint. Not
+              # under `config`, where a `provider` would replace the endpoint acp-spring describes.
+              OPENCODE_CONFIG_CONTENT: '{"provider":{"acp":{"models":{"${spring.ai.acp.harness.model}":{"options":{"reasoningEffort":"low"}}}}}}'

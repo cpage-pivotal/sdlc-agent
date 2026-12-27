@@ -3,85 +3,49 @@ package org.tanzu.sdlc.host.agents;
 import java.util.List;
 import java.util.Locale;
 
-import org.jspecify.annotations.Nullable;
-
 /**
  * Which pipeline role a host plays. One codebase runs as three CF apps, and the role
- * decides the runtime, the broker systems the host asks a user's delegation for, the MCP
- * servers its agent gets, and whether runs need a JDK and Node.
+ * decides whether its agents may only read, the broker systems the host asks a user's
+ * delegation for, and whether runs need a JDK and Node.
+ *
+ * <p>
+ * What the role's agents run on (their runtime, mode, permission policy and MCP servers)
+ * is configuration, in {@code roles/<role>.yaml}.
  */
 public enum HostRole {
 
-	/** {@code sdlc-coder}: goose changes the run's branch; the host commits and pushes. */
-	CODER("goose", null, true, List.of("github"), List.of(), true),
+	/** {@code sdlc-coder}: changes the run's branch; the host commits and pushes. */
+	CODER(false, List.of("github"), true),
 
-	/**
-	 * {@code sdlc-reviewer}: goose in {@code smart_approve}, reads a commit and reports
-	 * findings. In that mode goose runs read-only tools without asking (the clone, the
-	 * skills) and asks before editing files, running commands or using an extension; the
-	 * host grants only shell commands that read the clone ({@link ReadOnlyShell}) and
-	 * refuses the rest. (Codex in plan mode was the
-	 * first choice; it speaks only the Responses API, which Tanzu AI Models doesn't serve.)
-	 */
-	REVIEWER("goose", "smart_approve", false, List.of("github"), List.of(), false),
+	/** {@code sdlc-reviewer}: reads a commit and reports findings. */
+	REVIEWER(true, List.of("github"), false),
 
-	/**
-	 * {@code sdlc-deployer}: goose pushes a dev build through cloud-foundry-mcp, as the
-	 * user.
-	 */
-	DEPLOYER("goose", null, true, List.of("github", "cloud-foundry"), List.of("cloud-foundry"), true);
+	/** {@code sdlc-deployer}: pushes a dev build through cloud-foundry-mcp, as the user. */
+	DEPLOYER(false, List.of("github", "cloud-foundry"), true);
 
-	private final String runtimeId;
-
-	private final @Nullable String mode;
-
-	private final boolean autoApprove;
+	private final boolean readOnly;
 
 	private final List<String> brokerSystems;
 
-	private final List<String> mcpServers;
-
 	private final boolean toolchains;
 
-	HostRole(String runtimeId, @Nullable String mode, boolean autoApprove, List<String> brokerSystems,
-			List<String> mcpServers, boolean toolchains) {
-		this.runtimeId = runtimeId;
-		this.mode = mode;
-		this.autoApprove = autoApprove;
+	HostRole(boolean readOnly, List<String> brokerSystems, boolean toolchains) {
+		this.readOnly = readOnly;
 		this.brokerSystems = brokerSystems;
-		this.mcpServers = mcpServers;
 		this.toolchains = toolchains;
 	}
 
-	/** The ACP runtime the role's agents run on. */
-	public String runtimeId() {
-		return this.runtimeId;
-	}
-
-	/** The session mode the role's agents run in, or null for the harness default. */
-	public @Nullable String mode() {
-		return this.mode;
-	}
-
 	/**
-	 * Whether the agent's permission requests are granted: the coder and the deployer
-	 * work unattended in their own container; a reviewer only reads.
+	 * Whether the role's agents may only read. {@link RolePools} refuses a configuration
+	 * that would let them write.
 	 */
-	public boolean autoApprove() {
-		return this.autoApprove;
+	public boolean readOnly() {
+		return this.readOnly;
 	}
 
 	/** The broker's target systems a run needs the user to have granted. */
 	public List<String> brokerSystems() {
 		return this.brokerSystems;
-	}
-
-	/**
-	 * The MCP servers the role's agent gets, each a broker target system that supplies
-	 * both the URL and the user's credential, behind acp-spring's loopback proxy.
-	 */
-	public List<String> mcpServers() {
-		return this.mcpServers;
 	}
 
 	/** Whether the role builds code, and so needs the JDK and Node the repository asks for. */

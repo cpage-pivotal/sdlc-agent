@@ -8,8 +8,8 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
  * An agent host: one pipeline role's ACP agents, reached by the orchestrator over A2A.
  *
  * <p>
- * The same codebase runs as three Cloud Foundry apps, {@code sdlc-coder} (goose),
- * {@code sdlc-reviewer} (goose, read-only) and {@code sdlc-deployer} (goose), so that an
+ * The same codebase runs as three Cloud Foundry apps, {@code sdlc-coder},
+ * {@code sdlc-reviewer} (read-only) and {@code sdlc-deployer}, so that an
  * agent's shell can reach only its own host: no OIDC client secret, no database, and only
  * its role's systems. Every turn runs as the user whose token the orchestrator forwarded.
  */

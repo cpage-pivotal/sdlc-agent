@@ -19,7 +19,7 @@ ticket ─► Triage ─► Implement ─► Security review ┐
 | Stage | Agent | What it does |
 |---|---|---|
 | Triage | chat model | Reads the issue and writes a plan of steps. |
-| Implement | coder (goose or OpenCode) | Makes the change in a clone of the repository, runs the build and the tests. The host commits as the user and pushes to an `sdlc/<run>` branch. |
+| Implement | coder (OpenCode) | Makes the change in a clone of the repository, runs the build and the tests. The host commits as the user and pushes to an `sdlc/<run>` branch. |
 | Review | security and standards reviewers (goose, read-only) | Review the commit in parallel against the organization's rules, kept as [skills in their own repository](https://github.com/cpage-pivotal/sdlc-standards). Findings cite a rule ID and a severity; HIGH and CRITICAL ones go back to the coder, up to `max-review-rounds` (3). |
 | Deploy | deployer (goose + Cloud Foundry MCP) | Decides whether the repository is a deployable app and, if it is, pushes it to a dev space as `dev-<run>`, so the approver can try it. |
 | Approve | you | Approve and open the PR, request changes (back to the coder with your note), or reject. The dev app and, on rejection, the branch are cleaned up. |
@@ -59,7 +59,7 @@ Each agent role runs in its own Cloud Foundry app (an *agent host*), reached fro
         A2A + user │     │     │  bearer, over C2C TLS
          ┌─────────▼┐ ┌──▼──────────┐ ┌▼──────────────┐
          │sdlc-coder│ │sdlc-reviewer│ │ sdlc-deployer │
-         │  agent   │ │ goose (r/o) │ │    goose      │
+         │ OpenCode │ │ goose (r/o) │ │    goose      │
          │ volume   │ │             │ │ volume · bits │
          └────┬─────┘ └─────┬───────┘ └──┬────────┬───┘
               └──────┬──────┴────────────┘        │ MCP (the user's CF token)
@@ -94,7 +94,7 @@ The coding agents themselves are Spring AI `Agent`s too: `AcpHarnessAgent`, from
 | Module | What it is |
 |---|---|
 | `sdlc-orchestrator` | Spring Boot app: the pipeline graph, GitHub, identity, the run API and SSE stream, and the Angular UI (`src/main/frontend`). |
-| `sdlc-host` | Spring Boot app: one agent host, run as `sdlc-coder`, `sdlc-reviewer` or `sdlc-deployer` (`SDLC_HOST_ROLE`). The agents' instructions are in `src/main/resources/agents`. |
+| `sdlc-host` | Spring Boot app: one agent host, run as `sdlc-coder`, `sdlc-reviewer` or `sdlc-deployer` (`SDLC_HOST_ROLE`). What each role's agents run on is in `src/main/resources/roles`, and their instructions are in `src/main/resources/agents`. |
 | `sdlc-contract` | The records the orchestrator and the hosts exchange: plans, findings, review reports, deploy results. |
 | `a2a-agent-bridge` | What Spring AI Agent's A2A modules leave out: SSE streaming, the caller's identity on the server, and forwarding a run's progress events. |
 | `sdlc-broker-client` | The hosts' client for the credential broker, authenticated with the CF instance identity (mTLS). |

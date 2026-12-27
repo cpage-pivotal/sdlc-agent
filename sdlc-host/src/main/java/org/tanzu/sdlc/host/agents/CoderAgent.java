@@ -18,7 +18,7 @@ import org.springframework.ai.agent.ExecutionContext;
 import org.springframework.core.ParameterizedTypeReference;
 
 /**
- * The coder: one goose turn on the run's branch, which the host then commits as the user
+ * The coder: one agent turn on the run's branch, which the host then commits as the user
  * and pushes.
  *
  * <p>

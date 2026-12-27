@@ -7,6 +7,8 @@ import org.a2aproject.sdk.spec.AgentCard;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.acp.harness.boot.AcpProperties;
 import org.springaicommunity.acp.harness.client.AcpHarnessClient;
+import org.springaicommunity.acp.harness.observation.AcpHarnessObservations;
+import org.springaicommunity.acp.harness.observation.MicrometerAcpHarnessObservations;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
 import org.tanzu.sdlc.host.agents.CoderAgent;
 import org.tanzu.sdlc.host.agents.RoleAgent;
@@ -36,6 +38,11 @@ class SdlcHostApplicationTests {
 		assertThat(context.getBean(AgentCard.class).name()).isEqualTo("sdlc-coder");
 		assertThat(context.getBean(AgentExecutor.class)).isNotNull();
 		assertThat(context.containsBean("bitsController")).isFalse();
+	}
+
+	@Test
+	void reportsTheAgentsTurnsToMicrometerThoughTheAutoConfigurationIsExcluded() {
+		assertThat(context.getBean(AcpHarnessObservations.class)).isInstanceOf(MicrometerAcpHarnessObservations.class);
 	}
 
 	@Test
