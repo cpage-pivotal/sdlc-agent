@@ -18,10 +18,12 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * the call's timeout runs out
  * @param releaseTimeout how long a host has to release a run (the deployer deletes the
  * dev app first)
+ * @param questionTimeout how long a host has to answer a question: longer than its own
+ * {@code sdlc.questions.timeout}, after which it says why there is no answer
  */
 @ConfigurationProperties("sdlc.hosts")
 public record HostsProperties(Host coder, Host reviewer, Host deployer, @DefaultValue("5s") Duration probeTimeout,
-		@DefaultValue("2m") Duration releaseTimeout) {
+		@DefaultValue("2m") Duration releaseTimeout, @DefaultValue("3m") Duration questionTimeout) {
 
 	public HostsProperties {
 		Objects.requireNonNull(coder, "sdlc.hosts.coder must be set");

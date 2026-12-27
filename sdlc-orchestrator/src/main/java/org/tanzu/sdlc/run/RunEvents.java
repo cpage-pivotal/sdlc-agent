@@ -108,6 +108,20 @@ public class RunEvents implements AutoCloseable {
 		return () -> channel.subscribers.remove(subscriber);
 	}
 
+	/**
+	 * Tells the run's subscribers something that is no part of its log: it isn't stored,
+	 * so whoever joins later has to read it elsewhere.
+	 */
+	public void announce(String runId, Announcement announcement) {
+		Channel channel = acquire(runId);
+		try {
+			channel.subscribers.forEach(subscriber -> subscriber.announce(announcement));
+		}
+		finally {
+			channel.lock.unlock();
+		}
+	}
+
 	@Override
 	public void close() {
 		this.flusher.shutdownNow();
@@ -196,11 +210,26 @@ public class RunEvents implements AutoCloseable {
 	}
 
 	/**
+	 * Something about a run that isn't in its log.
+	 *
+	 * @param name what it is: the stream's event name
+	 * @param data its content, written as JSON
+	 */
+	public record Announcement(String name, Object data) {
+	}
+
+	/**
 	 * Hears a run's events. Called with the run's lock held: it must not block.
 	 */
 	public interface Subscriber {
 
 		void deliver(StoredEvent event);
+
+		/**
+		 * Hears something that isn't in the log.
+		 */
+		default void announce(Announcement announcement) {
+		}
 
 		/**
 		 * Nothing more will come: the run is over.

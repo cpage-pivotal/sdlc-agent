@@ -15,7 +15,9 @@ import org.a2aproject.sdk.spec.AgentInterface;
 import org.junit.jupiter.api.Test;
 import org.tanzu.agent.a2a.failure.FailureReason;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
+import org.tanzu.sdlc.contract.AgentAnswer;
 import org.tanzu.sdlc.contract.AgentProfile;
+import org.tanzu.sdlc.contract.AgentQuestion;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.ImplementRequest;
 import org.tanzu.sdlc.identity.TestIdentity;
@@ -23,16 +25,19 @@ import org.tanzu.sdlc.identity.TestIdentity;
 import org.springframework.ai.agent.Agent;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class RemoteRolesTests {
 
@@ -170,6 +175,28 @@ class RemoteRolesTests {
 			.build();
 	}
 
+	@Test
+	void asksTheRolesHostAndStopsAsTheRunsOwner() {
+		this.server.expect(requestTo("http://sdlc-reviewer.apps.internal:8080/runs/abc123def456/questions"))
+			.andExpect(method(HttpMethod.POST))
+			.andExpect(header("Authorization", "Bearer token-alice"))
+			.andExpect(jsonPath("$.agent").value("standards-reviewer"))
+			.andExpect(jsonPath("$.earlier[0].answer").value("A constructor"))
+			.andRespond(withSuccess("{\"outcome\": \"ANSWERED\", \"text\": \"Line 12\"}", MediaType.APPLICATION_JSON));
+		this.server.expect(requestTo("http://sdlc-reviewer.apps.internal:8080/runs/abc123def456/questions/q1"))
+			.andExpect(method(HttpMethod.DELETE))
+			.andExpect(header("Authorization", "Bearer token-alice"))
+			.andRespond(withNoContent());
+		RunAgents run = roles(1).forRun("abc123def456", "alice");
+
+		AgentAnswer answer = run.ask(Role.REVIEWER, new AgentQuestion("q1", "standards-reviewer", "Where?",
+				List.of(new AgentQuestion.Exchange("What?", "A constructor")), null));
+		run.stopQuestion(Role.REVIEWER, "q1");
+
+		assertThat(answer).isEqualTo(new AgentAnswer(AgentAnswer.Outcome.ANSWERED, "Line 12"));
+		this.server.verify();
+	}
+
 	private void expectRelease(String host, org.springframework.test.web.client.ResponseCreator response) {
 		this.server.expect(requestTo(host + "/runs/abc123def456?repo=my%20demo"))
 			.andExpect(method(HttpMethod.DELETE))
@@ -179,7 +206,7 @@ class RemoteRolesTests {
 
 	private RemoteRoles roles(int coderInstances) {
 		HostsProperties hosts = new HostsProperties(host("sdlc-coder", coderInstances), host("sdlc-reviewer", 1),
-				host("sdlc-deployer", 1), Duration.ofSeconds(1), Duration.ofSeconds(1));
+				host("sdlc-deployer", 1), Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1));
 		CardSource cards = base -> {
 			AgentCard card = this.cards.get(base);
 			if (card == null) {
@@ -187,7 +214,8 @@ class RemoteRolesTests {
 			}
 			return card;
 		};
-		return new RemoteRoles(hosts, TestIdentity.tokensOf("alice", "token-alice"), cards, this.rest.build());
+		return new RemoteRoles(hosts, TestIdentity.tokensOf("alice", "token-alice"), cards, this.rest.build(),
+				this.rest.build());
 	}
 
 	private static HostsProperties.Host host(String name, int instances) {

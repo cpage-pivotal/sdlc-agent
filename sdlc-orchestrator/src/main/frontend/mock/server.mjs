@@ -217,7 +217,7 @@ function newRun(id, ticket) {
     id, owner: 'u-mock', repository: REPO, branch: `sdlc/${id}`, ticket, status: 'RUNNING', stage: null, iteration: 0,
     decision: null, pullRequest: null, deployUrl: null, failure: null, createdAt: now, updatedAt: now, title: ticket.title,
   };
-  const entry = { run, events: [], clients: new Set(), timer: null };
+  const entry = { run, events: [], questions: [], clients: new Set(), timer: null };
   runs.set(id, entry);
   play(entry, opening(id));
   return entry;
@@ -259,6 +259,27 @@ function emit(entry, type, data) {
     entry.clients.clear();
   }
 }
+
+/** The run's questions come as named events without an id: they are no part of its log. */
+function announce(entry, question) {
+  for (const client of entry.clients) {
+    client.write(`event: question\ndata: ${JSON.stringify(question)}\n\n`);
+  }
+}
+
+function endQuestion(entry, question, status, answer) {
+  if (question.status === 'ANSWERING') {
+    Object.assign(question, { status, answer, answeredAt: new Date().toISOString() });
+    announce(entry, question);
+  }
+}
+
+const answers = {
+  coder: 'A servlet filter runs before Spring MVC, so a limited request costs nothing further. An interceptor would have run after argument binding.',
+  security: 'SEC-021. The first version read the key from `X-Forwarded-For`, which any client can set:\n\n```java\nString key = request.getHeader("X-Forwarded-For");\n```\n\nRound 1 keys on the signed-in user instead.',
+  standards: '**STD-014**, in `RateLimitProperties.java` line 18: the default capacity `20` is a bare number.\n\n- It is only a MEDIUM, so it did not send the change back.\n- Naming it `DEFAULT_CAPACITY` would clear it.',
+  deployer: 'Two apps are running in `sdlc-dev`:\n\n| App | Memory | Inst. | State |\n|---|---|---|---|\n| `dev-shop` | 1G | 1/1 | STARTED |\n| `cart-api` | 768M | 2/2 | STARTED |',
+};
 
 function send(response, event) {
   response.write(`id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`);
@@ -397,6 +418,16 @@ createServer(async (request, response) => {
     const entry = newRun(nextId(), { repo: { ...plan.repo, fullName: request_.repository }, title, text: issue?.body ?? request_.text, issueUrl: issue?.htmlUrl ?? null });
     return json(response, 201, entry.run);
   }
+  if ((match = path.match(/^\/api\/runs\/([^/]+)\/questions\/([^/]+)$/)) && method === 'DELETE') {
+    const entry = runs.get(match[1]);
+    const question = entry?.questions.find((q) => q.id === match[2]);
+    if (!question) {
+      return problem(response, 404, 'question_not_found', `No question ${match[2]}`);
+    }
+    setTimeout(() => endQuestion(entry, question, 'STOPPED', 'Stopped before the agent answered.'), 500);
+    response.writeHead(202);
+    return response.end();
+  }
   if ((match = path.match(/^\/api\/runs\/([^/]+)(\/[a-z]+)?$/))) {
     const entry = runs.get(match[1]);
     if (!entry) {
@@ -413,6 +444,20 @@ createServer(async (request, response) => {
       entry.clients.add(response);
       request.on('close', () => entry.clients.delete(response));
       return;
+    }
+    if (action === '/questions') {
+      if (method === 'GET') {
+        return json(response, 200, entry.questions);
+      }
+      if (method === 'POST') {
+        const { agent, question } = await body(request);
+        const asked = { id: `q${entry.questions.length + 1}`, runId: entry.run.id, seq: entry.questions.length + 1, agent, question,
+          status: 'ANSWERING', answer: null, askedAt: new Date().toISOString(), answeredAt: null };
+        entry.questions.push(asked);
+        announce(entry, asked);
+        setTimeout(() => endQuestion(entry, asked, 'ANSWERED', answers[agent]), 4000 / SPEED);
+        return json(response, 202, asked);
+      }
     }
     if (action === '' && method === 'GET') {
       return json(response, 200, entry.run);

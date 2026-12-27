@@ -25,7 +25,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * A run's events as Server-Sent Events: its log from where the client is (its
  * {@code Last-Event-ID}, or {@code ?after=}), then each event as it happens. Each event's
  * id is its place in the log and its data is {@code {seq, type, at, data}}; a comment
- * keeps the connection open while the run is quiet.
+ * keeps the connection open while the run is quiet. What isn't in the log (the run's
+ * questions) comes as named events without an id.
  *
  * <p>
  * The stream stays open while the run can still go on (a run waiting for approval, or
@@ -116,6 +117,14 @@ class RunStreamController {
 		}
 
 		@Override
+		public void announce(RunEvents.Announcement announcement) {
+			// One that is lost to a full queue is read again when the client reconnects
+			if (!this.closing && !this.queue.offer(announcement)) {
+				end();
+			}
+		}
+
+		@Override
 		public void end() {
 			this.closing = true;
 			this.queue.offer(END);
@@ -133,6 +142,12 @@ class RunStreamController {
 					}
 					else if (item == END) {
 						break;
+					}
+					else if (item instanceof RunEvents.Announcement announcement) {
+						// Without an id, so the client's place in the log stays where it is
+						this.emitter.send(SseEmitter.event()
+							.name(announcement.name())
+							.data(announcement.data(), MediaType.APPLICATION_JSON));
 					}
 					else {
 						StoredEvent event = (StoredEvent) item;

@@ -6,6 +6,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
@@ -20,6 +22,8 @@ import org.springaicommunity.acp.harness.permission.PermissionPolicy;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
 import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
+
+import org.springframework.util.Assert;
 
 /**
  * Builds the agents' pool of a run: the bound harness properties are the template
@@ -36,6 +40,8 @@ import org.tanzu.sdlc.host.toolchain.RunEnvironment;
  * ({@link ReadOnlyShell});</li>
  * <li>the agents get the role's skills ({@link SkillsProperties}), not the template's,
  * which would give every role the same ones;</li>
+ * <li>a question's fork is held to reading only, whatever the role's agents may do
+ * ({@link QuestionPermissions}, {@link QuestionMode});</li>
  * <li>sessions live as long as the run may stay idle, so the coder's session survives
  * the wait for an approval.</li>
  * </ul>
@@ -66,24 +72,81 @@ public final class RolePools {
 	 */
 	public AcpHarnessClientPool create(Path workspace, Path runtimeHome, RunEnvironment environment,
 			McpCredentialsProvider credentials, Duration sessionTtl) {
-		AcpHarnessSettings settings = settings(workspace, runtimeHome, environment, credentials, sessionTtl);
-		return new AcpHarnessClientPool(this.runtime.id(), settings,
+		// The policy tells the agents' sessions by the pool it is part of
+		AtomicReference<@Nullable AcpHarnessClientPool> pool = new AtomicReference<>();
+		return open(settings(workspace, runtimeHome, environment, credentials, sessionTtl, mode(),
+				id -> agentSession(pool.get(), id)), pool);
+	}
+
+	/**
+	 * A pool for one question to an agent with no session to fork: every session in it is
+	 * held to reading only ({@link QuestionPermissions}). Its caller closes it.
+	 * @throws IllegalStateException if the runtime has no {@link #questionMode()}
+	 */
+	public AcpHarnessClientPool createForQuestion(Path workspace, Path runtimeHome, McpCredentialsProvider credentials,
+			Duration sessionTtl) {
+		String mode = questionMode();
+		Assert.state(mode != null, () -> this.runtime.id() + " has no mode that only reads");
+		return open(settings(workspace, runtimeHome, RunEnvironment.none(), credentials, sessionTtl, mode, id -> false),
+				new AtomicReference<>());
+	}
+
+	private AcpHarnessClientPool open(AcpHarnessSettings settings, AtomicReference<@Nullable AcpHarnessClientPool> ref) {
+		AcpHarnessClientPool pool = new AcpHarnessClientPool(this.runtime.id(), settings,
 				() -> this.connector.connect(this.runtime, settings), this.runtime.mcpScope());
+		ref.set(pool);
+		return pool;
+	}
+
+	/** The mode a question's fork must run in, or null when the runtime has none. */
+	public @Nullable String questionMode() {
+		return QuestionMode.of(this.runtime.id());
+	}
+
+	/** What a question's fork is told of the tools it can use. */
+	public String questionTools() {
+		if ("opencode".equals(this.runtime.id())) {
+			return "You have three tools here: read, glob and grep.";
+		}
+		String shell = "Your shell runs only commands that read your working directory: `git log`, `git show`, "
+				+ "`git diff`, `git grep`, `rg`, `cat`, `head`, `tail`, `ls`, `find` and `wc`.";
+		return (this.role.mcpServers().contains("cloud-foundry"))
+				? shell + " Of the `cloud-foundry` tools, only these run: " + QuestionPermissions.CLOUD_FOUNDRY_READS.stream()
+					.sorted()
+					.map(tool -> "`" + tool + "`")
+					.collect(Collectors.joining(", ")) + ". Look things up with them rather than answer from memory: "
+						+ "the environment may have changed. Every other tool is refused."
+				: shell + " Every other tool is refused, so don't try it.";
+	}
+
+	private static boolean agentSession(@Nullable AcpHarnessClientPool pool, String sessionId) {
+		return pool != null && pool.sessions()
+			.open()
+			.stream()
+			.anyMatch(session -> session.sessionId().equals(sessionId)
+					&& !session.name().startsWith(RunTurns.QUESTION_PREFIX));
 	}
 
 	AcpHarnessSettings settings(Path workspace, Path runtimeHome, RunEnvironment environment,
 			McpCredentialsProvider credentials, Duration sessionTtl) {
+		return settings(workspace, runtimeHome, environment, credentials, sessionTtl, mode(), id -> true);
+	}
+
+	private AcpHarnessSettings settings(Path workspace, Path runtimeHome, RunEnvironment environment,
+			McpCredentialsProvider credentials, Duration sessionTtl, @Nullable String mode,
+			Predicate<String> agentSession) {
 		AcpProperties t = this.template;
 		return AcpHarnessSettings.builder(this.runtime.id(), workspace.toAbsolutePath())
 			.runtimeHome(runtimeHome)
 			.timeout(t.timeout())
 			.model(t.model())
 			.provider(t.toProviderSpec())
-			.mode(mode())
+			.mode(mode)
 			.mcpServers(this.role.mcpServers().stream().<McpServerSpec>map(n -> McpServerSpec.Http.provided(n, Map.of())).toList())
 			.skills(this.skills)
 			.mcp(t.toMcpSettings().withCredentials(credentials))
-			.permissions(permissions(workspace))
+			.permissions(new QuestionPermissions(permissions(workspace), new ReadOnlyShell(workspace.toAbsolutePath()),
+					agentSession))
 			.filesystem(t.toFileSystemAccess())
 			.terminal(t.toTerminalAccess())
 			.environment(t.toEnvironmentSettings())
@@ -151,6 +214,10 @@ public final class RolePools {
 		env.putAll(environment.values());
 		if (asksPermission()) {
 			env.putAll(GoosePermissions.write(runtimeHome));
+		}
+		if ("opencode".equals(this.runtime.id())) {
+			env.put(QuestionMode.OPENCODE_CONFIG, QuestionMode.openCodeConfig(
+					env.getOrDefault(QuestionMode.OPENCODE_CONFIG, System.getenv(QuestionMode.OPENCODE_CONFIG))));
 		}
 		if (!env.isEmpty()) {
 			options.put("env", env);

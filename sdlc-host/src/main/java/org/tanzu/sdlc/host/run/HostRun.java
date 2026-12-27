@@ -2,8 +2,10 @@ package org.tanzu.sdlc.host.run;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -40,6 +42,8 @@ public final class HostRun {
 
 	private final Map<String, String> reviewed = new ConcurrentHashMap<>();
 
+	private final Map<String, List<String>> reviews = new ConcurrentHashMap<>();
+
 	private final Map<String, ToolCallLog> toolCalls = new ConcurrentHashMap<>();
 
 	private volatile Instant lastUsed;
@@ -48,7 +52,7 @@ public final class HostRun {
 
 	private @Nullable RunEnvironment environment;
 
-	private @Nullable AcpHarnessClientPool pool;
+	private volatile @Nullable AcpHarnessClientPool pool;
 
 	private boolean closed;
 
@@ -119,9 +123,10 @@ public final class HostRun {
 	}
 
 	/**
-	 * The pool, if a task built one.
+	 * The pool, if a task built one. Doesn't wait for one being built, which can take as
+	 * long as installing the run's toolchain.
 	 */
-	public synchronized @Nullable AcpHarnessClientPool pool() {
+	public @Nullable AcpHarnessClientPool pool() {
 		return this.pool;
 	}
 
@@ -146,6 +151,21 @@ public final class HostRun {
 	 */
 	public @Nullable String lastReviewed(String agent) {
 		return this.reviewed.get(agent);
+	}
+
+	/**
+	 * Records that the given agent is starting on a commit.
+	 */
+	public void reviewing(String agent, String sha) {
+		this.reviews.computeIfAbsent(agent, a -> new CopyOnWriteArrayList<>()).add(sha);
+	}
+
+	/**
+	 * The commits the given agent was sent to review in this run, oldest first, with the
+	 * one it may still be reviewing last.
+	 */
+	public List<String> reviews(String agent) {
+		return List.copyOf(this.reviews.getOrDefault(agent, List.of()));
 	}
 
 	/**

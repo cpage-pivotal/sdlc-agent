@@ -1,7 +1,9 @@
 package org.tanzu.sdlc.agents;
 
 import org.jspecify.annotations.Nullable;
+import org.tanzu.sdlc.contract.AgentAnswer;
 import org.tanzu.sdlc.contract.AgentProfile;
+import org.tanzu.sdlc.contract.AgentQuestion;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
@@ -52,6 +54,17 @@ public interface RunAgents {
 	 * @return whether every host released the run
 	 */
 	boolean release(@Nullable String repoName);
+
+	/**
+	 * Asks an agent of the run a question beside the pipeline, and waits for its answer.
+	 * The role's host answers from a copy of the agent's session, which it deletes.
+	 */
+	AgentAnswer ask(Role role, AgentQuestion question);
+
+	/**
+	 * Tells the role's host to stop answering a question. Its {@link #ask} then returns.
+	 */
+	void stopQuestion(Role role, String questionId);
 
 	/**
 	 * Builds a run's agents.

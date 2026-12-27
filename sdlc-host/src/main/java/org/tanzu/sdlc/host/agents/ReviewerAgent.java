@@ -87,6 +87,7 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 			String lastReviewed = turn.run().lastReviewed(agent);
 			Optional<Diff> since = (lastReviewed != null) ? workspace.diffSince(lastReviewed, MAX_DIFF)
 					: Optional.empty();
+			turn.run().reviewing(agent, request.headSha());
 			ReviewerReport report = this.turns.ask(turn, context, agent, ReviewerReport.class,
 					continuing -> prompt(request, change, continuing ? since : Optional.empty(), continuing));
 			requireRules(request.kind(), turn.run().toolCalls(agent));

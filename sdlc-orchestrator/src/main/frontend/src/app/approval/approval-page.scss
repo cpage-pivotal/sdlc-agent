@@ -175,6 +175,7 @@
 
 .side {
   flex: 1 1 380px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 20px;

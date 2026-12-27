@@ -61,5 +61,8 @@
   .now {
     flex: 1 1 360px;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
   }
 }

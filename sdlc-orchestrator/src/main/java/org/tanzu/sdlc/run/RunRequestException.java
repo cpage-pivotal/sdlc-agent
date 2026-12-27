@@ -28,7 +28,7 @@ public class RunRequestException extends RuntimeException {
 	/**
 	 * The run isn't in a state that allows the request.
 	 */
-	static RunRequestException conflict(String code, String message) {
+	public static RunRequestException conflict(String code, String message) {
 		return new RunRequestException(HttpStatus.CONFLICT, code, message);
 	}
 

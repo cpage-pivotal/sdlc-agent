@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * user's identity and GitHub's refusals have their own ({@code IdentityErrors},
  * {@code GitHubErrors}).
  */
-@RestControllerAdvice(assignableTypes = { RunController.class, RunStreamController.class })
+@RestControllerAdvice(basePackages = { "org.tanzu.sdlc.run", "org.tanzu.sdlc.question" })
 class RunErrors {
 
 	@ExceptionHandler
