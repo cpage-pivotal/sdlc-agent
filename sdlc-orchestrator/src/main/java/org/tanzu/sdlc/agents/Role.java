@@ -5,13 +5,13 @@ package org.tanzu.sdlc.agents;
  */
 public enum Role {
 
-	/** goose: implements the plan on the run's branch, commits and pushes. */
+	/** Implements the plan on the run's branch, commits and pushes. */
 	CODER("sdlc-coder"),
 
-	/** goose, read-only: the security and the standards reviews. */
+	/** Read-only: the security and the standards reviews. */
 	REVIEWER("sdlc-reviewer"),
 
-	/** goose: builds and pushes a dev deployment of the change. */
+	/** Builds and pushes a dev deployment of the change. */
 	DEPLOYER("sdlc-deployer");
 
 	private final String appName;

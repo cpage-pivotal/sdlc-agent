@@ -15,7 +15,6 @@ import org.tanzu.sdlc.host.run.HostRuns;
 import org.tanzu.sdlc.host.run.RunProperties;
 import org.tanzu.sdlc.host.toolchain.RunToolchains;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -32,23 +31,18 @@ class AgentsConfiguration {
 	private static final Log logger = LogFactory.getLog(AgentsConfiguration.class);
 
 	@Bean
-	AgentConnector agentConnector(ObjectProvider<AcpHarnessObservations> observations) {
-		return (runtime, settings) -> AcpHarnessClientFactory.create(runtime, settings,
-				observations.getIfAvailable(() -> AcpHarnessObservations.NONE));
+	AgentConnector agentConnector(AcpHarnessObservations observations) {
+		return (runtime, settings) -> AcpHarnessClientFactory.create(runtime, settings, observations);
 	}
 
 	@Bean
 	RolePools rolePools(HostProperties host, List<AcpHarnessRuntime> runtimes, AcpProperties template,
 			SkillsProperties skills, AgentConnector connector) {
-		String id = host.runtimeId();
+		String id = template.runtime();
 		AcpHarnessRuntime runtime = runtimes.stream()
 			.filter(r -> r.id().equals(id))
 			.findFirst()
 			.orElseThrow(() -> new IllegalStateException("No ACP runtime '" + id + "' for role " + host.role()));
-		if (!id.equals(host.role().runtimeId())) {
-			logger.info("The " + host.role().appName() + " agents run on " + id + " (sdlc.host.runtime), not "
-					+ host.role().runtimeId());
-		}
 		return new RolePools(host.role(), runtime, template, roleSkills(host.role(), skills, template), connector);
 	}
 

@@ -82,6 +82,8 @@ class ReviewerQuestionWireTests {
 
 	static AgentConnector agentConnector() {
 		return TestHosts.scripted(() -> ScriptedAcpAgent.builder()
+			.select("provider", "provider", "openai", "openai")
+			.select("model", "model", "gpt-5.6-terra", "gpt-5.6-terra")
 			.sessionOperations("fork", "delete", "close")
 			.select("mode", "mode", modes[0], modes)
 			.toolCall("load skill \u00b7 org-standards")

@@ -1,0 +1,16 @@
+# The reviewers' agent (security and standards share it): goose, only reading. In smart_approve goose runs
+# read-only tools without asking and asks before the rest; the host grants only shell commands that read the
+# clone (agents.ReadOnlyShell) and refuses everything else.
+#
+# The host won't start with a reviewer that can write (HostRole.readOnly, agents.RolePools).
+spring:
+  ai:
+    acp:
+      harness:
+        runtime: goose
+        mode: smart_approve
+        permissions:
+          policy: deny
+        # goose's default mode writes without asking, so a review that can't have smart_approve must not run.
+        # This covers the model and the provider too: a review by another model than the one named fails.
+        on-unsupported: fail
