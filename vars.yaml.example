@@ -6,3 +6,5 @@ system-domain: sys.example.com
 oidc-issuer-uri: https://auth.example.com/realms/example
 oidc-client-id: sdlc-agent
 oidc-client-secret: ...
+# Who may use the app: the emails their Keycloak accounts carry (verified), comma-separated
+allowed-emails: ada@example.com,grace@example.com

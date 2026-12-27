@@ -16,7 +16,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import static org.mockito.BDDMockito.given;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -93,7 +92,7 @@ class GitHubWebTests {
 	}
 
 	private static RequestPostProcessor ada() {
-		return oidcLogin().clientRegistration(TestIdentity.registration()).idToken(token -> token.subject("u-ada"));
+		return TestIdentity.user("u-ada");
 	}
 
 }

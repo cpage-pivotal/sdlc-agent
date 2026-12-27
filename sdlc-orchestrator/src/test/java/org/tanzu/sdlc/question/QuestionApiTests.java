@@ -42,7 +42,6 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -222,7 +221,7 @@ class QuestionApiTests {
 	}
 
 	private static RequestPostProcessor user(String subject) {
-		return oidcLogin().clientRegistration(TestIdentity.registration()).idToken(token -> token.subject(subject));
+		return TestIdentity.user(subject);
 	}
 
 }

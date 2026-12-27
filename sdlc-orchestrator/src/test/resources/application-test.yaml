@@ -6,6 +6,8 @@ spring:
     password: ""
 
 sdlc:
+  identity:
+    allowed-emails: ada@example.com, grace@example.com
   triage:
     # Tests never call a model, even with OPENAI_API_KEY set in the environment
     use-model: false

@@ -40,7 +40,8 @@ import org.springframework.util.StringUtils;
  * <p>
  * Every page needs a signed-in user; a browser without one is sent to the issuer. The API
  * ({@code /api/**}) answers 401 instead, and {@code /auth/status} tells the UI who is
- * signed in. The UI's state-changing calls carry the CSRF token from the
+ * signed in. A signed-in user who isn't on the allow list ({@link AllowedUsers}) gets 403
+ * from both. The UI's state-changing calls carry the CSRF token from the
  * {@code XSRF-TOKEN} cookie, as Angular's HTTP client sends it.
  */
 @Configuration(proxyBeanMethods = false)
@@ -53,8 +54,9 @@ class IdentityConfiguration {
 	private static final Log logger = LogFactory.getLog(IdentityConfiguration.class);
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http, ClientRegistrationRepository registrations)
-			throws Exception {
+	SecurityFilterChain securityFilterChain(HttpSecurity http, ClientRegistrationRepository registrations,
+			IdentityProperties properties) throws Exception {
+		AllowedUsers allowedUsers = new AllowedUsers(properties.allowedEmails());
 		OidcClientInitiatedLogoutSuccessHandler logout = new OidcClientInitiatedLogoutSuccessHandler(registrations);
 		logout.setPostLogoutRedirectUri("{baseUrl}/");
 		return http
@@ -66,13 +68,14 @@ class IdentityConfiguration {
 						"/favicon.ico")
 				.permitAll()
 				.anyRequest()
-				.authenticated())
+				.access(allowedUsers))
 			// The API answers 401; anything else is a page, whatever the browser accepts.
 			.exceptionHandling(exceptions -> exceptions
 				.defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
 						PathPatternRequestMatcher.pathPattern("/api/**"))
 				.defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint(LOGIN_PATH),
-						AnyRequestMatcher.INSTANCE))
+						AnyRequestMatcher.INSTANCE)
+				.accessDeniedHandler(new NotAllowedPage(allowedUsers)))
 			// Explicit: the registration is discovered lazily, so Spring can't list it on a
 			// generated login page.
 			.oauth2Login(login -> login.loginPage(LOGIN_PATH).defaultSuccessUrl("/", true))

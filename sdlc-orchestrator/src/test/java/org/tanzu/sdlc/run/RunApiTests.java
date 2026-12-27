@@ -50,7 +50,6 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -428,11 +427,11 @@ class RunApiTests {
 	}
 
 	private static RequestPostProcessor ada() {
-		return oidcLogin().clientRegistration(TestIdentity.registration()).idToken(token -> token.subject("u-ada"));
+		return TestIdentity.user("u-ada");
 	}
 
 	private static RequestPostProcessor grace() {
-		return oidcLogin().clientRegistration(TestIdentity.registration()).idToken(token -> token.subject("u-grace"));
+		return TestIdentity.user("u-grace");
 	}
 
 }
