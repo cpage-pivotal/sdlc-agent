@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.oidc.IdTokenClaimNames;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 
 /**
  * A sign-in registration that needs no issuer, and users signed in to it.
@@ -43,6 +44,18 @@ public final class TestIdentity {
 
 	public static ClientRegistrationRepository registrations() {
 		return new InMemoryClientRegistrationRepository(registration());
+	}
+
+	/**
+	 * A request's signed-in user, with a verified email: {@code u-ada} is
+	 * {@code ada@example.com}. The test profile allows Ada and Grace.
+	 */
+	public static SecurityMockMvcRequestPostProcessors.OidcLoginRequestPostProcessor user(String subject) {
+		return SecurityMockMvcRequestPostProcessors.oidcLogin()
+			.clientRegistration(registration())
+			.idToken(token -> token.subject(subject)
+				.claim("email", subject.replaceFirst("^u-", "") + "@example.com")
+				.claim("email_verified", true));
 	}
 
 	/**

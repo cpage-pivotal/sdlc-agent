@@ -49,6 +49,8 @@ applications:
       BROKER_TLS_ALLOW_INTERNAL_HOSTNAME_MISMATCH: "true"
       OIDC_CLIENT_ID: ((oidc-client-id))
       OIDC_CLIENT_SECRET: ((oidc-client-secret))
+      # Who may use the app: verified emails, comma-separated. Anyone else who signs in gets a 403.
+      SDLC_ALLOWED_EMAILS: ((allowed-emails))
       # offline_access: a run waiting for approval outlasts Keycloak's SSO session (30 min idle), which a plain
       # refresh token is bound to. The client must have the offline_access scope, or sign-in fails (invalid_scope).
       SDLC_IDENTITY_SCOPES: openid,profile,email,offline_access

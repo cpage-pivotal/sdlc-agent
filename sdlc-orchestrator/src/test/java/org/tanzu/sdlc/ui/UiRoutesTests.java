@@ -11,7 +11,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -39,8 +38,7 @@ class UiRoutesTests {
 	void theUisRoutesAreItsPage() throws Exception {
 		for (String route : new String[] { "/runs", "/runs/k7q2m9x4p1za", "/runs/k7q2m9x4p1za/approval", "/new" }) {
 			this.mvc
-				.perform(get(route).with(oidcLogin().clientRegistration(TestIdentity.registration())
-					.idToken(token -> token.subject("u-ada"))))
+				.perform(get(route).with(TestIdentity.user("u-ada")))
 				.andExpect(status().isOk())
 				.andExpect(forwardedUrl("/index.html"));
 		}

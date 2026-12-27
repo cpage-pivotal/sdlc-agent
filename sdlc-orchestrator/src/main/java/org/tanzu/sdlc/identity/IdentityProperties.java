@@ -17,6 +17,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param clientSecret its secret ({@code OIDC_CLIENT_SECRET})
  * @param scopes the scopes asked for at sign-in. Add {@code offline_access} if runs should
  * outlive the user's SSO session: the refresh token is then not bound to it.
+ * @param allowedEmails who may use the app, by their verified email
+ * ({@code SDLC_ALLOWED_EMAILS}, comma-separated); nobody if empty
  * @param requiredSystems the broker systems a user must have granted before a run starts:
  * every system any host's role uses
  * @param brokerSystems the systems the orchestrator's own delegation covers: GitHub, for
@@ -25,6 +27,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties("sdlc.identity")
 public record IdentityProperties(@Nullable String issuerUri, @Nullable String clientId, @Nullable String clientSecret,
 		@DefaultValue({ "openid", "profile", "email" }) List<String> scopes,
+		@DefaultValue List<String> allowedEmails,
 		@DefaultValue({ "github", "cloud-foundry" }) List<String> requiredSystems,
 		@DefaultValue("github") List<String> brokerSystems) {
 
