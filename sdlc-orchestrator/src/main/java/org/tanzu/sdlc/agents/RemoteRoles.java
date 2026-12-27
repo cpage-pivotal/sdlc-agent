@@ -3,6 +3,7 @@ package org.tanzu.sdlc.agents;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -15,7 +16,9 @@ import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.client.BearerForwarding;
 import org.tanzu.agent.a2a.client.DataPartOutput;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
+import org.tanzu.sdlc.contract.AgentAnswer;
 import org.tanzu.sdlc.contract.AgentProfile;
+import org.tanzu.sdlc.contract.AgentQuestion;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
@@ -69,11 +72,19 @@ public class RemoteRoles implements RunAgents.Factory {
 
 	private final RestClient client;
 
-	public RemoteRoles(HostsProperties hosts, UserTokens tokens, CardSource cards, RestClient client) {
+	private final RestClient questions;
+
+	/**
+	 * @param client releases runs and stops questions
+	 * @param questions asks questions, and waits as long as an answer may take
+	 */
+	public RemoteRoles(HostsProperties hosts, UserTokens tokens, CardSource cards, RestClient client,
+			RestClient questions) {
 		this.hosts = hosts;
 		this.tokens = tokens;
 		this.cards = cards;
 		this.client = client;
+		this.questions = questions;
 	}
 
 	@Override
@@ -197,6 +208,28 @@ public class RemoteRoles implements RunAgents.Factory {
 		return released;
 	}
 
+	private AgentAnswer ask(Role role, String runId, String ownerId, AgentQuestion question) {
+		AgentAnswer answer = this.questions.post()
+			.uri(questionsUri(role, runId).build().encode().toUri())
+			.headers(h -> h.setBearerAuth(this.tokens.accessToken(ownerId)))
+			.body(question)
+			.retrieve()
+			.body(AgentAnswer.class);
+		return Objects.requireNonNull(answer, "The host answered nothing");
+	}
+
+	private void stopQuestion(Role role, String runId, String ownerId, String questionId) {
+		this.client.delete()
+			.uri(questionsUri(role, runId).pathSegment(questionId).build().encode().toUri())
+			.headers(h -> h.setBearerAuth(this.tokens.accessToken(ownerId)))
+			.retrieve()
+			.toBodilessEntity();
+	}
+
+	private UriComponentsBuilder questionsUri(Role role, String runId) {
+		return UriComponentsBuilder.fromUri(baseUrl(role, runId)).pathSegment("runs", runId, "questions");
+	}
+
 	/**
 	 * The path below a base URL, which may have a path of its own.
 	 */
@@ -258,6 +291,16 @@ public class RemoteRoles implements RunAgents.Factory {
 		@Override
 		public boolean release(@Nullable String repoName) {
 			return RemoteRoles.this.release(this.runId, this.ownerId, repoName);
+		}
+
+		@Override
+		public AgentAnswer ask(Role role, AgentQuestion question) {
+			return RemoteRoles.this.ask(role, this.runId, this.ownerId, question);
+		}
+
+		@Override
+		public void stopQuestion(Role role, String questionId) {
+			RemoteRoles.this.stopQuestion(role, this.runId, this.ownerId, questionId);
 		}
 
 	}

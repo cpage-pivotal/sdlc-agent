@@ -100,6 +100,15 @@ The coding agents themselves are Spring AI `Agent`s too: `AcpHarnessAgent`, from
 | `sdlc-broker-client` | The hosts' client for the credential broker, authenticated with the CF instance identity (mTLS). |
 | `sdlc-wire-tests` | End-to-end tests of the orchestrator and hosts together, with scripted agents, GitHub and broker. |
 
+## Asking the agents
+
+On the run page and the approval page, **S.A.N.T.A. asks** puts your questions to an agent by name, such as `@Kirti What triggered NG-DI-002?`, and shows the answer under the question. It works while the run goes on, waits for approval, or has failed.
+
+- **Nothing reaches the pipeline.** The agent's session is forked (`session/fork`), the fork answers and is then deleted, whether it answered, was stopped or ran out of its 2 minutes. The agent never sees the question, and the run's log doesn't show it.
+- **A fork can only read.** On goose it runs in `approve` mode, and the host refuses every tool call except reading the clone (`git show` and the like), loading a skill, and 13 named `cloud-foundry` tools that change nothing. On OpenCode it runs as an agent that has only `read`, `glob` and `grep`. If the mode doesn't take effect, the question isn't asked.
+- **The deployer answers any time**, since the Cloud Foundry environment is there before it has deployed. Until then it answers in a temporary session.
+- **The chat is kept with the run**, in a table of its own, and stays readable once the run is over.
+
 ## Running it
 
 Requires Java 21. The Angular UI uses Node and npm (the Maven `frontend` profile installs its own).

@@ -1,0 +1,160 @@
+<div class="head">
+  <app-actor-face actor="pipeline" [size]="48" ring="#F2B33D" [decorative]="true" />
+  <div>
+    <h2 class="sf-section-title">{{ host() }} asks</h2>
+    <div class="sf-muted">Questions to the agents, beside the run. They don't change it.</div>
+  </div>
+</div>
+
+<div class="thread" #thread role="log" aria-label="Questions and answers" tabindex="0">
+  @for (row of rows(); track row.question.id) {
+    <div class="message asked">
+      <app-actor-face actor="pipeline" [size]="32" [decorative]="true" />
+      <div class="body">
+        <div class="who">{{ host() }}</div>
+        <p>
+          @if (row.mention) {
+            <span class="mention">{{ row.mention }}</span>
+          }
+          {{ row.question.question }}
+        </p>
+      </div>
+    </div>
+    <div class="message answer" [class]="row.question.status.toLowerCase()">
+      <app-actor-face [actor]="row.question.agent" [size]="32" [decorative]="true" />
+      <div class="body">
+        <div class="who">{{ row.name }}</div>
+        @switch (row.question.status) {
+          @case ('ANSWERING') {
+            <div class="waiting">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span>{{ row.stopping ? 'Stopping…' : 'Looking into it…' }}</span>
+              <button mat-button type="button" (click)="stop(row.question)" [disabled]="row.stopping">Stop</button>
+            </div>
+          }
+          @case ('ANSWERED') {
+            @for (block of row.answer; track $index) {
+              @switch (block.type) {
+                @case ('code') {
+                  <pre>{{ block.text }}</pre>
+                }
+                @case ('list') {
+                  @if (block.ordered) {
+                    <ol>
+                      @for (item of block.items; track $index) {
+                        <li>
+                          @for (part of item; track $index) {<ng-container [ngTemplateOutlet]="inline" [ngTemplateOutletContext]="{ $implicit: part }" />}
+                        </li>
+                      }
+                    </ol>
+                  } @else {
+                    <ul>
+                      @for (item of block.items; track $index) {
+                        <li>
+                          @for (part of item; track $index) {<ng-container [ngTemplateOutlet]="inline" [ngTemplateOutletContext]="{ $implicit: part }" />}
+                        </li>
+                      }
+                    </ul>
+                  }
+                }
+                @case ('table') {
+                  <div class="table" tabindex="0">
+                    <table>
+                      <thead>
+                        <tr>
+                          @for (cell of block.head; track $index) {
+                            <th>@for (part of cell; track $index) {<ng-container [ngTemplateOutlet]="inline" [ngTemplateOutletContext]="{ $implicit: part }" />}</th>
+                          }
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of block.rows; track $index) {
+                          <tr>
+                            @for (cell of row; track $index) {
+                              <td>@for (part of cell; track $index) {<ng-container [ngTemplateOutlet]="inline" [ngTemplateOutletContext]="{ $implicit: part }" />}</td>
+                            }
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                }
+                @case ('paragraph') {
+                  <p>@for (part of block.content; track $index) {<ng-container [ngTemplateOutlet]="inline" [ngTemplateOutletContext]="{ $implicit: part }" />}</p>
+                }
+              }
+            }
+          }
+          @default {
+            <p class="none">{{ row.question.answer }}</p>
+          }
+        }
+      </div>
+    </div>
+  } @empty {
+    <p class="sf-muted empty">
+      @if (over()) {
+        Nothing was asked in this run.
+      } @else {
+        Try “&#64;{{ agents()[2].name }} what triggered the blocking finding?”
+      }
+    </p>
+  }
+</div>
+
+<ng-template #inline let-part>
+  @switch (part.type) {
+    @case ('code') {<code>{{ part.text }}</code>}
+    @case ('strong') {<strong>{{ part.text }}</strong>}
+    @default {{{ part.text }}}
+  }
+</ng-template>
+
+@if (over()) {
+  <p class="sf-muted">This run is over, so its agents can't be asked any more.</p>
+} @else {
+  <div class="agents" role="group" aria-label="Who to ask">
+    @for (agent of agents(); track agent.actor) {
+      <button
+        type="button"
+        class="agent"
+        [class.chosen]="to().agent?.actor === agent.actor"
+        [attr.aria-pressed]="to().agent?.actor === agent.actor"
+        [disabled]="agent.unavailable"
+        [title]="agent.unavailable ? agent.name + ' ' + (agent.unavailable === 'still answering' ? 'is still answering' : agent.unavailable) : agent.role"
+        (click)="mention(agent)"
+      >
+        <app-actor-face [actor]="agent.actor" [size]="24" [decorative]="true" />
+        &#64;{{ agent.name }}
+      </button>
+    }
+  </div>
+  <div class="composer">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Ask through {{ host() }}</mat-label>
+      <textarea
+        matInput
+        #field
+        rows="2"
+        maxlength="4000"
+        [value]="draft()"
+        (input)="type(field.value)"
+        [matAutocomplete]="who"
+        #list="matAutocompleteTrigger"
+        (keydown.enter)="enter($event, list.panelOpen && suggested().length > 0)"
+        placeholder="@Kirti What triggered NG-DI-002?"
+      ></textarea>
+    </mat-form-field>
+    <mat-autocomplete #who="matAutocomplete" autoActiveFirstOption (optionSelected)="type($event.option.value)">
+      @for (agent of suggested(); track agent.actor) {
+        <mat-option [value]="'@' + agent.name + ' '" [disabled]="agent.unavailable !== null">
+          {{ agent.name }} <span class="sf-muted">{{ agent.unavailable ?? agent.role }}</span>
+        </mat-option>
+      }
+    </mat-autocomplete>
+    <button mat-flat-button type="button" (click)="send()" [disabled]="sending() || !draft().trim()">Ask</button>
+  </div>
+  @if (error(); as message) {
+    <p class="problem" role="alert">{{ message }}</p>
+  }
+}

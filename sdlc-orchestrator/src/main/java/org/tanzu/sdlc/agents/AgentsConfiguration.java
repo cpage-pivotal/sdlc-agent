@@ -23,8 +23,10 @@ class AgentsConfiguration {
 		probe.setReadTimeout(hosts.probeTimeout());
 		JdkClientHttpRequestFactory release = new JdkClientHttpRequestFactory(http);
 		release.setReadTimeout(hosts.releaseTimeout());
+		JdkClientHttpRequestFactory questions = new JdkClientHttpRequestFactory(http);
+		questions.setReadTimeout(hosts.questionTimeout());
 		return new RemoteRoles(hosts, tokens, new HttpCardSource(base.clone().requestFactory(probe).build()),
-				base.clone().requestFactory(release).build());
+				base.clone().requestFactory(release).build(), base.clone().requestFactory(questions).build());
 	}
 
 }

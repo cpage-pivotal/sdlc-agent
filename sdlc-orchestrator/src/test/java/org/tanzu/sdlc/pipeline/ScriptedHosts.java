@@ -3,11 +3,14 @@ package org.tanzu.sdlc.pipeline;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
 import org.tanzu.sdlc.agents.Role;
 import org.tanzu.sdlc.agents.RunAgents;
+import org.tanzu.sdlc.contract.AgentAnswer;
 import org.tanzu.sdlc.contract.AgentProfile;
+import org.tanzu.sdlc.contract.AgentQuestion;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
@@ -38,6 +41,14 @@ public final class ScriptedHosts implements RunAgents {
 					"https://dev-demo-run.apps.example.com", "Deployed " + request.headSha()));
 
 	public final List<@Nullable String> released = new CopyOnWriteArrayList<>();
+
+	public final List<AgentQuestion> questions = new CopyOnWriteArrayList<>();
+
+	public final List<String> stopped = new CopyOnWriteArrayList<>();
+
+	/** How the hosts answer questions. */
+	public volatile Function<AgentQuestion, AgentAnswer> answers = question -> new AgentAnswer(
+			AgentAnswer.Outcome.ANSWERED, question.agent() + " says so");
 
 	public ScriptedHosts(String runId) {
 		this.coder = new Scripted<>("sdlc-coder", ImplementRequest.class, ChangeSummary.class,
@@ -75,6 +86,17 @@ public final class ScriptedHosts implements RunAgents {
 			case DEPLOYER -> new AgentProfile("goose", "coder-model", null, AgentProfile.Permissions.APPROVE,
 					List.of("cf-dev-deploy"), null, List.of("cloud-foundry"));
 		};
+	}
+
+	@Override
+	public AgentAnswer ask(Role role, AgentQuestion question) {
+		this.questions.add(question);
+		return this.answers.apply(question);
+	}
+
+	@Override
+	public void stopQuestion(Role role, String questionId) {
+		this.stopped.add(questionId);
 	}
 
 	@Override

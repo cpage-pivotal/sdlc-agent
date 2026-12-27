@@ -85,7 +85,10 @@
 
   <div class="panels">
     <app-flow-log class="sf-card log" [state]="store.state()" />
-    <app-on-stage-now class="sf-card now" [run]="run" [state]="store.state()" />
+    <div class="now">
+      <app-on-stage-now class="sf-card" [run]="run" [state]="store.state()" />
+      <app-question-chat class="sf-card" [runId]="run.id" />
+    </div>
   </div>
 } @else {
   <p class="sf-muted">Loading the run…</p>

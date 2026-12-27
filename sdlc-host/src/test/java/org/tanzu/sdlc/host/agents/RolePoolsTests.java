@@ -52,7 +52,6 @@ class RolePoolsTests {
 		List<AcpSchema.PermissionOption> options = List.of(
 				new AcpSchema.PermissionOption("allow", "Allow", AcpSchema.PermissionOptionKind.ALLOW_ONCE),
 				new AcpSchema.PermissionOption("reject", "Reject", AcpSchema.PermissionOptionKind.REJECT_ONCE));
-		assertThat(settings.permissions()).isInstanceOf(ReadOnlyShell.class);
 		AcpSchema.PermissionOption decision = settings.permissions().decide("shell", options);
 		assertThat((decision != null) ? decision.kind() : null).isNotEqualTo(AcpSchema.PermissionOptionKind.ALLOW_ONCE);
 		assertThat(settings.timeout()).hasMinutes(15);

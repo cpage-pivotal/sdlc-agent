@@ -91,6 +91,11 @@ public final class RunWorkspace {
 		return directory("artifacts");
 	}
 
+	/** Where an agent with nothing to work on yet answers questions, created. */
+	public Path questions() {
+		return directory("questions");
+	}
+
 	/** Whether the clone exists. */
 	public boolean cloned() {
 		return Files.isDirectory(repository().resolve(".git"));

@@ -37,6 +37,9 @@ class OpenCodeRolePoolsTests {
 
 		assertThat(settings.runtime()).isEqualTo("opencode");
 		assertThat(settings.mode()).isNull();
+		assertThat(settings.runtimeOptions().textSection("env")).containsKey("JAVA_HOME")
+			.hasEntrySatisfying("OPENCODE_CONFIG_CONTENT",
+					config -> assertThat(config).contains(String.valueOf(this.pools.questionMode())));
 	}
 
 	@Test

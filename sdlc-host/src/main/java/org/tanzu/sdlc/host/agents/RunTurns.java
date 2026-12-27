@@ -1,10 +1,12 @@
 package org.tanzu.sdlc.host.agents;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.function.Function;
 
 import org.springaicommunity.acp.harness.agent.AcpHarnessAgent;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientPool;
+import org.springaicommunity.acp.harness.session.AcpHarnessSession;
 import org.springaicommunity.acp.harness.session.SessionPrincipal;
 import org.tanzu.agent.a2a.server.A2aCallers;
 import org.tanzu.sdlc.broker.CredentialBroker;
@@ -31,6 +33,12 @@ import org.springframework.ai.agent.ExecutionContext;
  * </ol>
  */
 public final class RunTurns {
+
+	/**
+	 * What the name of a question's session starts with. Not an agent's name, or
+	 * {@link #session} would take a fork for the agent's own session.
+	 */
+	public static final String QUESTION_PREFIX = "question.";
 
 	private final HostRole role;
 
@@ -116,7 +124,7 @@ public final class RunTurns {
 					.attribute(AcpHarnessAgent.PRINCIPAL, this.callers.attribute(c -> SessionPrincipal.of(c.name())))
 					.listener(toolCalls.listener())
 					.build());
-		boolean continuing = sessionOpen(pool, agentName);
+		boolean continuing = session(pool, agentName).isPresent();
 		if (!continuing) {
 			toolCalls.clear();
 		}
@@ -124,11 +132,11 @@ public final class RunTurns {
 	}
 
 	/**
-	 * Whether the agent's session for the run is open. The pool is the run's own, so its
+	 * The agent's session for the run, if it is open. The pool is the run's own, so its
 	 * sessions are the run's; an agent's session name starts with the agent's name.
 	 */
-	static boolean sessionOpen(AcpHarnessClientPool pool, String agentName) {
-		return pool.sessions().open().stream().anyMatch(session -> session.name().startsWith(agentName + "."));
+	public static Optional<AcpHarnessSession> session(AcpHarnessClientPool pool, String agentName) {
+		return pool.sessions().open().stream().filter(session -> session.name().startsWith(agentName + ".")).findFirst();
 	}
 
 	/**

@@ -1,6 +1,8 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 
 import { VoiceAlerts } from '../cast/voice-alerts';
+import { Question, merge } from '../questions/question.models';
+import { QuestionsApi } from '../questions/questions-api';
 import { RunsApi } from '../runs/runs-api';
 import { FINAL_STATUSES, Run, RunEvent } from '../runs/run.models';
 import { Session } from '../session/session';
@@ -22,6 +24,7 @@ const RECONNECT_MS = 3_000;
 @Injectable()
 export class RunStore {
   private readonly api = inject(RunsApi);
+  private readonly questionsApi = inject(QuestionsApi);
   private readonly voice = inject(VoiceAlerts);
   private readonly session = inject(Session);
 
@@ -29,6 +32,8 @@ export class RunStore {
   readonly state = signal<RunState>(initialState());
   readonly error = signal<Problem | null>(null);
   readonly streaming = signal(false);
+  /** The run's chat with its agents, which is no part of its log. */
+  readonly questions = signal<Question[]>([]);
 
   readonly status = computed(() => this.state().status?.status ?? this.run()?.status ?? null);
 
@@ -52,6 +57,7 @@ export class RunStore {
     this.run.set(null);
     this.state.set(initialState());
     this.error.set(null);
+    this.questions.set([]);
     this.reload();
     this.connect();
   }
@@ -65,6 +71,22 @@ export class RunStore {
       next: (run) => this.run.set(run),
       error: (error) => this.fail(problemOf(error)),
     });
+  }
+
+  /** Reads the chat. The stream only brings what changes while it is open. */
+  loadQuestions(): void {
+    const id = this.id;
+    if (!id) {
+      return;
+    }
+    this.questionsApi.list(id).subscribe({
+      next: (questions) => id === this.id && this.mergeQuestions(questions),
+      error: () => {}, // the run's own request says what is wrong
+    });
+  }
+
+  mergeQuestions(changed: Question[]): void {
+    this.questions.update((chat) => merge(chat, changed));
   }
 
   /** Takes the record an action answered with, and follows the run again if its stream had ended. */
@@ -97,7 +119,11 @@ export class RunStore {
       `/api/runs/${encodeURIComponent(this.id)}/events${after > 0 ? `?after=${after}` : ''}`,
     );
     this.source = source;
-    source.onopen = () => this.streaming.set(true);
+    source.onopen = () => {
+      this.streaming.set(true);
+      this.loadQuestions();
+    };
+    source.addEventListener('question', (message) => this.mergeQuestions([JSON.parse(message.data) as Question]));
     source.onmessage = (message) => this.receive(JSON.parse(message.data) as RunEvent);
     source.onerror = () => {
       if (source.readyState !== EventSource.CLOSED) {

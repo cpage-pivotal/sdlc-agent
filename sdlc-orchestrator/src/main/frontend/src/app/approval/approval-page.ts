@@ -16,6 +16,7 @@ import { Router, RouterLink } from '@angular/router';
 import { ActorFace } from '../cast/actor-face';
 import { Cast } from '../cast/cast';
 import { VoiceAlerts } from '../cast/voice-alerts';
+import { QuestionChat } from '../questions/question-chat';
 import { RunsApi } from '../runs/runs-api';
 import { ApprovalView, Comparison, DecisionKind, issueNumber } from '../runs/run.models';
 import { Problem, describeCode, problemOf } from '../shared/problem';
@@ -37,6 +38,7 @@ import { DiffViewer } from './diff-viewer';
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
+    QuestionChat,
     RouterLink,
   ],
   providers: [RunStore],

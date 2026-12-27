@@ -13,6 +13,7 @@ import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 
 import { VoiceAlerts } from '../cast/voice-alerts';
+import { QuestionChat } from '../questions/question-chat';
 import { RunsApi } from '../runs/runs-api';
 import { Run, issueNumber } from '../runs/run.models';
 import { Session } from '../session/session';
@@ -46,7 +47,7 @@ const STATUS_NAMES: Record<string, string> = {
 @Component({
   selector: 'app-run-theater',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FlowLog, MatButtonModule, OnStageNow, PipelineStageMap, RouterLink],
+  imports: [FlowLog, MatButtonModule, OnStageNow, PipelineStageMap, QuestionChat, RouterLink],
   providers: [RunStore],
   templateUrl: './run-theater.html',
   styleUrl: './run-theater.scss',
