@@ -14,11 +14,13 @@ import javax.net.ssl.X509TrustManager;
 import java.io.ByteArrayInputStream;
 import java.net.Socket;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyFactory;
 import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.Signature;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -94,6 +96,7 @@ final class InstanceIdentitySSLContextFactory {
 		try {
 			List<X509Certificate> certs = readCertificateChain(certPem);
 			PrivateKey privateKey = readPrivateKey(keyPem);
+			requirePair(certs.getFirst(), privateKey);
 
 			KeyStore keyStore = KeyStore.getInstance("PKCS12");
 			keyStore.load(null, null);
@@ -183,6 +186,24 @@ final class InstanceIdentitySSLContextFactory {
 		@Override
 		public X509Certificate[] getAcceptedIssuers() {
 			return delegate.getAcceptedIssuers();
+		}
+	}
+
+	/**
+	 * Checks that the key is the certificate's. The two files are replaced one after the
+	 * other, and a new certificate with the old key would only fail in the handshake.
+	 */
+	private static void requirePair(X509Certificate cert, PrivateKey key) throws Exception {
+		String algorithm = "EC".equals(key.getAlgorithm()) ? "SHA256withECDSA" : "SHA256withRSA";
+		byte[] sample = "instance-identity".getBytes(StandardCharsets.UTF_8);
+		Signature signer = Signature.getInstance(algorithm);
+		signer.initSign(key);
+		signer.update(sample);
+		Signature verifier = Signature.getInstance(algorithm);
+		verifier.initVerify(cert.getPublicKey());
+		verifier.update(sample);
+		if (!verifier.verify(signer.sign())) {
+			throw new IllegalStateException("The private key is not the certificate's");
 		}
 	}
 

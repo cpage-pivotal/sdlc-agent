@@ -33,7 +33,8 @@ import tools.jackson.databind.ObjectMapper;
  * derives this application's workload identity from its CF instance identity
  * certificate. When built with an {@link SSLContext} supplier, the client watches the
  * certificate file and rebuilds its {@link HttpClient} after Diego rotates it, so a
- * long-running instance keeps working.
+ * long-running instance keeps working. Until the new certificate and key can be read, it
+ * keeps the client it has, and tries again on the next call.
  * <p>
  * Ported from spring-ai-acp-chat (from goose-cf-wrapper 4.1.0's
  * {@code CredentialBrokerClient}), and shared by the orchestrator and the agent hosts.
@@ -99,14 +100,20 @@ public class HttpCredentialBroker implements CredentialBroker {
 	 */
 	public HttpCredentialBroker(String baseUrl, @Nullable Supplier<@Nullable SSLContext> sslContextSupplier,
 			boolean allowHostnameMismatch) {
+		this(baseUrl, sslContextSupplier, allowHostnameMismatch, System.getenv("CF_INSTANCE_CERT"));
+	}
+
+	HttpCredentialBroker(String baseUrl, @Nullable Supplier<@Nullable SSLContext> sslContextSupplier,
+			boolean allowHostnameMismatch, @Nullable String certFilePath) {
 		validateBrokerUrl(baseUrl);
 		this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
 		this.sslContextSupplier = sslContextSupplier;
 		this.allowHostnameMismatch = allowHostnameMismatch;
-		this.certFilePath = System.getenv("CF_INSTANCE_CERT");
+		this.certFilePath = certFilePath;
+		// Read before the certificate is, so that a rotation in between is noticed
+		this.lastCertModified = readCertModifiedTime();
 		this.httpClient = buildHttpClient((sslContextSupplier != null) ? sslContextSupplier.get() : null,
 				allowHostnameMismatch);
-		this.lastCertModified = readCertModifiedTime();
 	}
 
 	@Override
@@ -221,9 +228,11 @@ public class HttpCredentialBroker implements CredentialBroker {
 
 	/**
 	 * Rebuilds the client if Diego has rotated the instance identity certificate since we
-	 * last looked.
+	 * last looked. The files may be read while they are being replaced: without a context
+	 * for them, a new client would call the broker with no identity, so the present one
+	 * stays, and the next call looks again.
 	 */
-	private HttpClient httpClient() {
+	HttpClient httpClient() {
 		Supplier<@Nullable SSLContext> supplier = this.sslContextSupplier;
 		if (supplier == null || this.certFilePath == null) {
 			return this.httpClient;
@@ -233,8 +242,14 @@ public class HttpCredentialBroker implements CredentialBroker {
 		if (current == null || (last != null && !current.isAfter(last))) {
 			return this.httpClient;
 		}
+		SSLContext sslContext = supplier.get();
+		if (sslContext == null) {
+			logger.warn("CF instance identity certificate rotated but not readable yet, "
+					+ "keeping the broker HTTP client until it is");
+			return this.httpClient;
+		}
 		logger.info("CF instance identity certificate rotated, rebuilding the broker HTTP client");
-		this.httpClient = buildHttpClient(supplier.get(), this.allowHostnameMismatch);
+		this.httpClient = buildHttpClient(sslContext, this.allowHostnameMismatch);
 		this.lastCertModified = current;
 		return this.httpClient;
 	}

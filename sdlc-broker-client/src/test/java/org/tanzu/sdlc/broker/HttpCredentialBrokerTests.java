@@ -5,19 +5,26 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+
+import javax.net.ssl.SSLContext;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -152,6 +159,31 @@ class HttpCredentialBrokerTests {
 			.hasToString("https://broker.example.com/grants");
 		assertThat(CredentialBroker.UserDelegationRequired.grantUrl("https://broker.example.com/acb", "/grants"))
 			.hasToString("https://broker.example.com/acb/grants");
+	}
+
+	/** Diego replaces the certificate and the key one after the other. */
+	@Test
+	void keepsItsClientUntilARotatedCertificateCanBeRead(@TempDir Path dir) throws Exception {
+		Path cert = Files.writeString(dir.resolve("instance.crt"), "");
+		SSLContext first = sslContext();
+		SSLContext rotated = sslContext();
+		AtomicReference<SSLContext> readable = new AtomicReference<>(first);
+		HttpCredentialBroker broker = new HttpCredentialBroker("https://broker.example.com", readable::get, false,
+				cert.toString());
+		assertThat(broker.httpClient().sslContext()).isSameAs(first);
+
+		readable.set(null);
+		Files.setLastModifiedTime(cert, FileTime.from(Instant.now().plusSeconds(60)));
+		assertThat(broker.httpClient().sslContext()).isSameAs(first);
+
+		readable.set(rotated);
+		assertThat(broker.httpClient().sslContext()).isSameAs(rotated);
+	}
+
+	private static SSLContext sslContext() throws Exception {
+		SSLContext context = SSLContext.getInstance("TLS");
+		context.init(null, null, null);
+		return context;
 	}
 
 	private void handle(HttpExchange exchange) throws IOException {
