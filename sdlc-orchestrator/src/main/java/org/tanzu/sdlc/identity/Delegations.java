@@ -1,13 +1,11 @@
 package org.tanzu.sdlc.identity;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import org.tanzu.sdlc.broker.CredentialBroker;
+import org.tanzu.sdlc.broker.DelegationCache;
 
 /**
  * The orchestrator's broker delegations: one per user and set of systems, exchanged from
@@ -16,21 +14,13 @@ import org.tanzu.sdlc.broker.CredentialBroker;
  */
 final class Delegations {
 
-	/** How long before it expires a delegation is replaced. */
-	private static final Duration MARGIN = Duration.ofMinutes(2);
-
-	private final CredentialBroker broker;
-
 	private final UserTokens tokens;
 
-	private final Clock clock;
-
-	private final Map<Key, CredentialBroker.Delegation> delegations = new ConcurrentHashMap<>();
+	private final DelegationCache<Key> delegations;
 
 	Delegations(CredentialBroker broker, UserTokens tokens, Clock clock) {
-		this.broker = broker;
 		this.tokens = tokens;
-		this.clock = clock;
+		this.delegations = new DelegationCache<>(broker, clock);
 	}
 
 	/**
@@ -40,12 +30,9 @@ final class Delegations {
 	 * @throws BrokerUnavailableException if the broker failed
 	 */
 	String delegation(String userId, List<String> systems) {
-		return this.delegations
-			.compute(new Key(userId, List.copyOf(systems)),
-					(key, existing) -> (existing != null && fresh(existing)) ? existing
-							: call(() -> this.broker.createDelegation(this.tokens.accessToken(userId), key.systems()),
-									"exchange your token for a delegation"))
-			.token();
+		Key key = new Key(userId, List.copyOf(systems));
+		return call(() -> this.delegations.get(key, () -> this.tokens.accessToken(userId), key.systems()),
+				"exchange your token for a delegation");
 	}
 
 	/**
@@ -59,10 +46,6 @@ final class Delegations {
 		catch (CredentialBroker.BrokerException ex) {
 			throw new BrokerUnavailableException("The credential broker failed to " + what + ".", ex);
 		}
-	}
-
-	private boolean fresh(CredentialBroker.Delegation delegation) {
-		return delegation.expiresAt() == null || this.clock.instant().plus(MARGIN).isBefore(delegation.expiresAt());
 	}
 
 	private record Key(String userId, List<String> systems) {

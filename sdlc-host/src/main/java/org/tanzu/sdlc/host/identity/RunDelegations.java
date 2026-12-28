@@ -1,12 +1,9 @@
 package org.tanzu.sdlc.host.identity;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
@@ -14,6 +11,7 @@ import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
 import org.tanzu.sdlc.broker.CredentialBroker;
 import org.tanzu.agent.a2a.failure.FailureReason;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
+import org.tanzu.sdlc.broker.DelegationCache;
 import org.tanzu.sdlc.contract.FailureCodes;
 
 /**
@@ -29,16 +27,13 @@ import org.tanzu.sdlc.contract.FailureCodes;
  */
 public class RunDelegations {
 
-	/** How long before it expires a delegation is replaced. */
-	private static final Duration MARGIN = Duration.ofMinutes(2);
-
 	private final @Nullable CredentialBroker broker;
 
 	private final List<String> systems;
 
 	private final Clock clock;
 
-	private final Map<Key, CredentialBroker.Delegation> delegations = new ConcurrentHashMap<>();
+	private final @Nullable DelegationCache<Key> delegations;
 
 	/**
 	 * @param broker the broker, or null to run without credentials
@@ -52,6 +47,7 @@ public class RunDelegations {
 		this.broker = broker;
 		this.systems = List.copyOf(systems);
 		this.clock = clock;
+		this.delegations = (broker != null) ? new DelegationCache<>(broker, clock) : null;
 	}
 
 	/**
@@ -73,10 +69,12 @@ public class RunDelegations {
 	 */
 	public Optional<CredentialBroker.ResourceAccessToken> credential(String runId, RunUser user, String system) {
 		CredentialBroker broker = this.broker;
-		if (broker == null) {
+		DelegationCache<Key> delegations = this.delegations;
+		if (broker == null || delegations == null) {
 			return Optional.empty();
 		}
-		String delegation = delegation(runId, user);
+		String delegation = call(() -> delegations.get(new Key(runId, user.id()), user::accessToken, this.systems),
+				"exchange the user's token for a delegation");
 		CredentialBroker.CredentialResponse response = call(() -> broker.requestAccess(system, delegation),
 				"get the user's credential for '" + system + "'");
 		return switch (response) {
@@ -93,36 +91,21 @@ public class RunDelegations {
 	 */
 	public McpCredentialsProvider mcpCredentials(String runId, String userId, Collection<String> servers) {
 		CredentialBroker broker = this.broker;
-		if (broker == null || servers.isEmpty()) {
+		DelegationCache<Key> delegations = this.delegations;
+		if (broker == null || delegations == null || servers.isEmpty()) {
 			return McpCredentialsProvider.none();
 		}
-		return new BrokerMcpCredentials(broker, userId, () -> current(runId, userId), servers, this.clock);
+		return new BrokerMcpCredentials(broker, userId, () -> delegations.peek(new Key(runId, userId)), servers,
+				this.clock);
 	}
 
 	/**
 	 * Forgets the run's delegations.
 	 */
 	public void release(String runId) {
-		this.delegations.keySet().removeIf(key -> key.runId().equals(runId));
-	}
-
-	private Optional<String> current(String runId, String userId) {
-		CredentialBroker.Delegation delegation = this.delegations.get(new Key(runId, userId));
-		return Optional.ofNullable(delegation).filter(this::fresh).map(CredentialBroker.Delegation::token);
-	}
-
-	private String delegation(String runId, RunUser user) {
-		CredentialBroker broker = this.broker;
-		return this.delegations
-			.compute(new Key(runId, user.id()),
-					(key, existing) -> (existing != null && fresh(existing)) ? existing
-							: call(() -> broker.createDelegation(user.accessToken(), this.systems),
-									"exchange the user's token for a delegation"))
-			.token();
-	}
-
-	private boolean fresh(CredentialBroker.Delegation delegation) {
-		return delegation.expiresAt() == null || this.clock.instant().plus(MARGIN).isBefore(delegation.expiresAt());
+		if (this.delegations != null) {
+			this.delegations.removeIf(key -> key.runId().equals(runId));
+		}
 	}
 
 	private static <T> T call(Supplier<T> call, String what) {
