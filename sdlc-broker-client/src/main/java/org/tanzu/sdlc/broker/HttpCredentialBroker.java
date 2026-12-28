@@ -68,30 +68,46 @@ public class HttpCredentialBroker implements CredentialBroker {
 	/**
 	 * The broker at {@code baseUrl}, called over mTLS with this container's CF instance
 	 * identity when there is one, and over plain TLS otherwise (the broker then refuses to
-	 * create delegations).
+	 * create delegations). Cloud Foundry names the identity's files in
+	 * {@code CF_INSTANCE_CERT} and {@code CF_INSTANCE_KEY}.
+	 * @param reader reads the instance identity
 	 * @param allowInternalHostnameMismatch skip hostname verification, which only a
 	 * {@code .apps.internal} route may: its certificate is the CF instance identity, whose
 	 * SAN is the app GUID rather than the route
 	 * @throws IllegalArgumentException if the URL isn't HTTPS (HTTP only on loopback), or
 	 * the hostname exception is asked for any other host
 	 */
-	public static HttpCredentialBroker connect(String baseUrl, boolean allowInternalHostnameMismatch) {
+	public static HttpCredentialBroker connect(String baseUrl, InstanceIdentity.Reader reader,
+			boolean allowInternalHostnameMismatch) {
 		String host = URI.create(baseUrl).getHost();
 		if (allowInternalHostnameMismatch
 				&& (host == null || !(host.equals("apps.internal") || host.endsWith(".apps.internal")))) {
 			throw new IllegalArgumentException(
 					"broker.tls.allow-internal-hostname-mismatch is restricted to .apps.internal");
 		}
-		SSLContext sslContext = InstanceIdentitySSLContextFactory.createIfAvailable(allowInternalHostnameMismatch);
-		if (sslContext == null) {
+		String cert = System.getenv("CF_INSTANCE_CERT");
+		String key = System.getenv("CF_INSTANCE_KEY");
+		Supplier<@Nullable SSLContext> identity = (cert != null && key != null)
+				? () -> sslContext(reader, Path.of(cert), Path.of(key), allowInternalHostnameMismatch) : () -> null;
+		if (identity.get() == null) {
 			logger.warn("No CF instance identity: the broker cannot create delegations over mTLS from here");
 			return new HttpCredentialBroker(baseUrl, null, false);
 		}
 		logger.info("Broker at {} over mTLS{}", host,
 				allowInternalHostnameMismatch ? " (internal hostname exception)" : "");
-		return new HttpCredentialBroker(baseUrl,
-				() -> InstanceIdentitySSLContextFactory.createIfAvailable(allowInternalHostnameMismatch),
-				allowInternalHostnameMismatch);
+		return new HttpCredentialBroker(baseUrl, identity, allowInternalHostnameMismatch);
+	}
+
+	/** A context for the identity in the two files, or null when they can't be read. */
+	static @Nullable SSLContext sslContext(InstanceIdentity.Reader reader, Path cert, Path key,
+			boolean skipHostnameVerification) {
+		try {
+			return reader.read(cert, key).sslContext(skipHostnameVerification);
+		}
+		catch (IOException | RuntimeException ex) {
+			logger.warn("Failed to read the CF instance identity in {}: {}", cert, ex.getMessage());
+			return null;
+		}
 	}
 
 	/**

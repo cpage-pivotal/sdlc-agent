@@ -36,6 +36,10 @@ import static org.assertj.core.api.Assertions.within;
  */
 class HttpCredentialBrokerTests {
 
+	private static final InstanceIdentity.Reader UNREADABLE = (certificates, privateKey) -> {
+		throw new IOException("No instance identity here");
+	};
+
 	private HttpServer server;
 
 	private final List<Request> requests = new ArrayList<>();
@@ -149,7 +153,7 @@ class HttpCredentialBrokerTests {
 		assertThatIllegalArgumentException()
 			.isThrownBy(() -> new HttpCredentialBroker("https://user:pw@broker.example.com", null, false));
 		assertThatIllegalArgumentException()
-			.isThrownBy(() -> HttpCredentialBroker.connect("https://broker.example.com", true))
+			.isThrownBy(() -> HttpCredentialBroker.connect("https://broker.example.com", UNREADABLE, true))
 			.withMessageContaining(".apps.internal");
 	}
 
