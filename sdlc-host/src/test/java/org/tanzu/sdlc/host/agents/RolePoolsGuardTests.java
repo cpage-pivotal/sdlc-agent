@@ -9,9 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springaicommunity.acp.harness.boot.AcpProperties;
-import org.springaicommunity.acp.harness.goose.GooseRuntime;
-import org.springaicommunity.acp.harness.opencode.OpenCodeRuntime;
-import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
 
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
@@ -30,7 +27,7 @@ class RolePoolsGuardTests {
 
 	@Test
 	void takesAReviewerThatAsksBeforeItWritesAndIsRefused() {
-		assertThatNoException().isThrownBy(() -> pools(HostRole.REVIEWER, new GooseRuntime(), READ_ONLY));
+		assertThatNoException().isThrownBy(() -> pools(HostRole.REVIEWER, new GooseAgentRuntime(), READ_ONLY));
 	}
 
 	@ParameterizedTest
@@ -39,24 +36,24 @@ class RolePoolsGuardTests {
 		Map<String, String> properties = new HashMap<>(READ_ONLY);
 		properties.put(property, value);
 
-		assertThatIllegalStateException().isThrownBy(() -> pools(HostRole.REVIEWER, new GooseRuntime(), properties))
+		assertThatIllegalStateException().isThrownBy(() -> pools(HostRole.REVIEWER, new GooseAgentRuntime(), properties))
 			.withMessageContaining("sdlc-reviewer may only read");
 	}
 
 	@Test
 	void refusesAReviewerOnARuntimeWithoutGoosesModes() {
-		assertThatIllegalStateException().isThrownBy(() -> pools(HostRole.REVIEWER, new OpenCodeRuntime(), READ_ONLY))
+		assertThatIllegalStateException().isThrownBy(() -> pools(HostRole.REVIEWER, new OpenCodeAgentRuntime(), READ_ONLY))
 			.withMessageContaining("it has opencode in smart_approve");
 	}
 
 	@Test
 	void refusesAPermissionPolicyItWouldNotApply() {
 		assertThatIllegalStateException()
-			.isThrownBy(() -> pools(HostRole.CODER, new OpenCodeRuntime(), Map.of("permissions.policy", "allowlist")))
+			.isThrownBy(() -> pools(HostRole.CODER, new OpenCodeAgentRuntime(), Map.of("permissions.policy", "allowlist")))
 			.withMessageContaining("must be deny or auto-approve");
 	}
 
-	private static RolePools pools(HostRole role, AcpHarnessRuntime runtime, Map<String, String> properties) {
+	private static RolePools pools(HostRole role, AgentRuntime runtime, Map<String, String> properties) {
 		Map<String, String> prefixed = properties.entrySet()
 			.stream()
 			.collect(Collectors.toMap(e -> "spring.ai.acp.harness." + e.getKey(), Map.Entry::getValue));

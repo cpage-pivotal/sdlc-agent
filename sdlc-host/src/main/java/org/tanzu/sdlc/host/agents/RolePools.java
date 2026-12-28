@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -18,12 +17,10 @@ import org.springaicommunity.acp.harness.boot.AcpProperties.PermissionMode;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientPool;
 import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
 import org.springaicommunity.acp.harness.config.McpServerSpec;
-import org.springaicommunity.acp.harness.config.OnUnsupported;
 import org.springaicommunity.acp.harness.config.RuntimeOptions;
 import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
 import org.springaicommunity.acp.harness.permission.PermissionPolicy;
-import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
 import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
 
@@ -38,13 +35,12 @@ import org.springframework.util.Assert;
  * <li>the run's toolchain environment is merged into the runtime's tier-3 {@code env}
  * block, which every adapter applies last;</li>
  * <li>the broker supplies the MCP servers' URL and the user's credential;</li>
- * <li>a goose whose requests are refused gets a configuration of the run's own, which
- * lets it load its skills ({@link GoosePermissions}), and may run shell commands that
- * only read the clone ({@link ReadOnlyShell});</li>
+ * <li>agents whose requests aren't all granted get what their runtime can still let them
+ * do ({@link AgentRuntime#restrictedPermissions});</li>
  * <li>the agents get the role's skills ({@link SkillsProperties}), not the template's,
  * which would give every role the same ones;</li>
  * <li>a question's fork is held to reading only, whatever the role's agents may do
- * ({@link QuestionPermissions}, {@link QuestionMode});</li>
+ * ({@link QuestionPermissions}, {@link AgentRuntime#questionMode()});</li>
  * <li>sessions live as long as the run may stay idle, so the coder's session survives
  * the wait for an approval.</li>
  * </ul>
@@ -55,10 +51,7 @@ import org.springframework.util.Assert;
  */
 public final class RolePools {
 
-	/** goose's modes that ask before a tool that writes. */
-	private static final Set<String> ASKING_MODES = Set.of("smart_approve", "approve");
-
-	private final AcpHarnessRuntime runtime;
+	private final AgentRuntime runtime;
 
 	private final AcpProperties template;
 
@@ -66,12 +59,12 @@ public final class RolePools {
 
 	private final AgentConnector connector;
 
-	public RolePools(HostRole role, AcpHarnessRuntime runtime, AcpProperties template, List<SkillSpec> skills,
+	RolePools(HostRole role, AgentRuntime runtime, AcpProperties template, List<SkillSpec> skills,
 			AgentConnector connector) {
 		PermissionMode policy = template.permissions().policy();
 		Assert.state(policy == PermissionMode.DENY || policy == PermissionMode.AUTO_APPROVE,
 				() -> "spring.ai.acp.harness.permissions.policy must be deny or auto-approve, not " + policy);
-		Assert.state(!role.readOnly() || readOnly(runtime, template),
+		Assert.state(!role.readOnly() || runtime.readOnly(template),
 				() -> role.appName() + " may only read, which takes goose in smart_approve or approve, with "
 						+ "permissions.policy deny and on-unsupported fail (roles/" + role.name().toLowerCase(Locale.ROOT)
 						+ ".yaml); it has " + runtime.id() + " in " + template.mode() + ", with " + policy + " and "
@@ -80,16 +73,6 @@ public final class RolePools {
 		this.template = template;
 		this.skills = List.copyOf(skills);
 		this.connector = connector;
-	}
-
-	/**
-	 * Whether agents with this configuration ask before they write, and are refused. Only
-	 * goose's modes are known to, and only when a session that can't have the mode fails.
-	 */
-	private static boolean readOnly(AcpHarnessRuntime runtime, AcpProperties template) {
-		return "goose".equals(runtime.id()) && template.mode() != null && ASKING_MODES.contains(template.mode())
-				&& template.permissions().policy() == PermissionMode.DENY
-				&& template.onUnsupported() == OnUnsupported.FAIL;
 	}
 
 	/**
@@ -118,7 +101,7 @@ public final class RolePools {
 
 	private AcpHarnessClientPool open(AcpHarnessSettings settings, AtomicReference<@Nullable AcpHarnessClientPool> ref) {
 		AcpHarnessClientPool pool = new AcpHarnessClientPool(this.runtime.id(), settings,
-				() -> this.connector.connect(this.runtime, settings), this.runtime.mcpScope());
+				() -> this.connector.connect(this.runtime.harness(), settings), this.runtime.harness().mcpScope());
 		ref.set(pool);
 		return pool;
 	}
@@ -132,23 +115,20 @@ public final class RolePools {
 
 	/** The mode a question's fork must run in, or null when the runtime has none. */
 	public @Nullable String questionMode() {
-		return QuestionMode.of(this.runtime.id());
+		return this.runtime.questionMode();
 	}
 
 	/** What a question's fork is told of the tools it can use. */
 	public String questionTools() {
-		if ("opencode".equals(this.runtime.id())) {
-			return "You have three tools here: read, glob and grep.";
-		}
-		String shell = "Your shell runs only commands that read your working directory: `git log`, `git show`, "
-				+ "`git diff`, `git grep`, `rg`, `cat`, `head`, `tail`, `ls`, `find` and `wc`.";
-		return (mcpServers().contains("cloud-foundry"))
-				? shell + " Of the `cloud-foundry` tools, only these run: " + QuestionPermissions.CLOUD_FOUNDRY_READS.stream()
-					.sorted()
-					.map(tool -> "`" + tool + "`")
-					.collect(Collectors.joining(", ")) + ". Look things up with them rather than answer from memory: "
-						+ "the environment may have changed. Every other tool is refused."
-				: shell + " Every other tool is refused, so don't try it.";
+		return this.runtime.questionTools(mcpServers());
+	}
+
+	/**
+	 * The title of an agent's call that loads a skill, or null when the runtime's isn't
+	 * known.
+	 */
+	@Nullable String skillLoadTitle(String skill) {
+		return this.runtime.skillLoadTitle(skill);
 	}
 
 	private static boolean agentSession(@Nullable AcpHarnessClientPool pool, String sessionId) {
@@ -177,8 +157,8 @@ public final class RolePools {
 			.mcpServers(t.toMcpServerSpecs())
 			.skills(this.skills)
 			.mcp(t.toMcpSettings().withCredentials(credentials))
-			.permissions(new QuestionPermissions(permissions(workspace), new ReadOnlyShell(workspace.toAbsolutePath()),
-					agentSession))
+			.permissions(new QuestionPermissions(permissions(workspace.toAbsolutePath()),
+					this.runtime.questionPermissions(workspace.toAbsolutePath()), agentSession))
 			.filesystem(t.toFileSystemAccess())
 			.terminal(t.toTerminalAccess())
 			.environment(t.toEnvironmentSettings())
@@ -206,20 +186,18 @@ public final class RolePools {
 			.collect(Collectors.collectingAndThen(Collectors.joining(", "), s -> s.isEmpty() ? null : s));
 		return new AgentProfile(this.runtime.id(), blankToNull(this.template.model()), mode(),
 				autoApprove() ? AgentProfile.Permissions.APPROVE
-						: asksPermission() ? AgentProfile.Permissions.READ_ONLY : AgentProfile.Permissions.DENY,
+						: this.runtime.asksPermission() ? AgentProfile.Permissions.READ_ONLY
+								: AgentProfile.Permissions.DENY,
 				skills,
 				skillsFrom, mcpServers());
 	}
 
 	/**
-	 * Every request granted for a role that works unattended; for a goose that asks, its
-	 * read-only shell commands ({@link ReadOnlyShell}); otherwise every request refused.
+	 * Every request granted for a role that works unattended; otherwise what the runtime's
+	 * agents may do without that.
 	 */
 	private PermissionPolicy permissions(Path workspace) {
-		if (autoApprove()) {
-			return PermissionPolicy.autoApprove();
-		}
-		return asksPermission() ? new ReadOnlyShell(workspace.toAbsolutePath()) : PermissionPolicy.deny();
+		return autoApprove() ? PermissionPolicy.autoApprove() : this.runtime.restrictedPermissions(workspace);
 	}
 
 	private @Nullable String mode() {
@@ -235,27 +213,15 @@ public final class RolePools {
 		return (value == null || value.isBlank()) ? null : value;
 	}
 
-	/** Whether the role's agent is goose and asks before the tools it may not run. */
-	private boolean asksPermission() {
-		return "goose".equals(this.runtime.id()) && !autoApprove();
-	}
-
 	/**
 	 * The template's options for the runtime, with the run's environment added to their
-	 * {@code env} block, and for a goose that asks permission, its own configuration
-	 * ({@link GoosePermissions}).
+	 * {@code env} block, and what the runtime itself needs there.
 	 */
 	private RuntimeOptions runtimeOptions(RunEnvironment environment, Path runtimeHome) {
 		Map<String, Object> options = new HashMap<>(this.template.runtimes().getOrDefault(this.runtime.id(), Map.of()));
 		Map<String, String> env = new LinkedHashMap<>(RuntimeOptions.of(options).textSection("env"));
 		env.putAll(environment.values());
-		if (asksPermission()) {
-			env.putAll(GoosePermissions.write(runtimeHome));
-		}
-		if ("opencode".equals(this.runtime.id())) {
-			env.put(QuestionMode.OPENCODE_CONFIG, QuestionMode.openCodeConfig(
-					env.getOrDefault(QuestionMode.OPENCODE_CONFIG, System.getenv(QuestionMode.OPENCODE_CONFIG))));
-		}
+		env.putAll(this.runtime.environment(env, runtimeHome, autoApprove()));
 		if (!env.isEmpty()) {
 			options.put("env", env);
 		}

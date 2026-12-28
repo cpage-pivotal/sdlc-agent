@@ -8,7 +8,6 @@ import org.apache.commons.logging.LogFactory;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientFactory;
 import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.observation.AcpHarnessObservations;
-import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
 import org.tanzu.agent.a2a.server.A2aCallers;
 import org.tanzu.sdlc.host.identity.RunDelegations;
 import org.tanzu.sdlc.host.run.HostRuns;
@@ -36,10 +35,10 @@ class AgentsConfiguration {
 	}
 
 	@Bean
-	RolePools rolePools(HostProperties host, List<AcpHarnessRuntime> runtimes, AcpProperties template,
+	RolePools rolePools(HostProperties host, List<AgentRuntime> runtimes, AcpProperties template,
 			SkillsProperties skills, AgentConnector connector) {
 		String id = template.runtime();
-		AcpHarnessRuntime runtime = runtimes.stream()
+		AgentRuntime runtime = runtimes.stream()
 			.filter(r -> r.id().equals(id))
 			.findFirst()
 			.orElseThrow(() -> new IllegalStateException("No ACP runtime '" + id + "' for role " + host.role()));

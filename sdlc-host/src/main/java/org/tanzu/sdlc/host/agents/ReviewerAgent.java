@@ -12,7 +12,6 @@ import org.tanzu.sdlc.contract.ReviewKind;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.ReviewRequest;
 import org.tanzu.sdlc.host.agents.RunTurns.Turn;
-import org.tanzu.sdlc.host.run.ToolCallLog;
 import org.tanzu.sdlc.host.workspace.RunWorkspace;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
@@ -52,13 +51,6 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 	/** The failure of a review whose reviewer did not load its rules. */
 	public static final String RULES_NOT_LOADED = "review_rules_not_loaded";
 
-	/**
-	 * goose's title for a load of a skill, before the skill's name: the tool's name
-	 * ({@code load_skill}) with spaces, then its {@code name} argument. goose uses another
-	 * title only when the client asks it to generate them, which acp-spring doesn't.
-	 */
-	static final String LOAD_SKILL_TITLE = "load skill · ";
-
 	/** The longest diff sent; the reviewer reads the files of a longer one itself. */
 	static final int MAX_DIFF = 120_000;
 
@@ -90,7 +82,7 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 			turn.run().reviewing(agent, request.headSha());
 			ReviewerReport report = this.turns.ask(turn, context, agent, ReviewerReport.class,
 					continuing -> prompt(request, change, continuing ? since : Optional.empty(), continuing));
-			requireRules(request.kind(), turn.run().toolCalls(agent));
+			requireRules(request.kind(), this.turns.loaded(turn, agent, skill(request.kind())));
 			turn.run().reviewed(agent, request.headSha());
 			List<Finding> findings = new ArrayList<>();
 			if (request.kind() == ReviewKind.SECURITY) {
@@ -122,14 +114,13 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 	 * Fails the review unless the reviewer's session loaded its skill. Told to report no
 	 * findings without its rules, a reviewer that could not load them would otherwise
 	 * pass the change unreviewed.
-	 * @throws TaskFailedException ({@value #RULES_NOT_LOADED}) when no load of the skill
-	 * completed in the session
+	 * @param loaded whether a load of the skill completed in the session
+	 * @throws TaskFailedException ({@value #RULES_NOT_LOADED}) when none did
 	 */
-	static void requireRules(ReviewKind kind, ToolCallLog toolCalls) {
-		String skill = skill(kind);
-		if (!toolCalls.completed(LOAD_SKILL_TITLE + skill)) {
+	static void requireRules(ReviewKind kind, boolean loaded) {
+		if (!loaded) {
 			throw new TaskFailedException(RULES_NOT_LOADED,
-					"The " + kind.name().toLowerCase(Locale.ROOT) + " reviewer did not load the " + skill
+					"The " + kind.name().toLowerCase(Locale.ROOT) + " reviewer did not load the " + skill(kind)
 							+ " skill, so it could not apply the organization's rules. The reviewer's log says why.");
 		}
 	}
