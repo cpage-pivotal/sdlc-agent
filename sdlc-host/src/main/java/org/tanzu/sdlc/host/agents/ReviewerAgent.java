@@ -16,8 +16,8 @@ import org.tanzu.sdlc.contract.Role;
 import org.tanzu.sdlc.host.agents.RunTurns.Turn;
 import org.tanzu.sdlc.host.run.ReviewLog;
 import org.tanzu.sdlc.host.workspace.RunWorkspace;
-import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
-import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
+import org.tanzu.sdlc.host.workspace.Diff;
+import org.tanzu.sdlc.host.workspace.Diff.FileChange;
 
 import org.springframework.ai.agent.AbstractAgent;
 import org.springframework.ai.agent.AbstractAgentBuilder;

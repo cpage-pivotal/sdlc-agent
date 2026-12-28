@@ -4,8 +4,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.tanzu.sdlc.contract.Severity;
-import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
-import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
+import org.tanzu.sdlc.host.workspace.Diff;
+import org.tanzu.sdlc.host.workspace.Diff.FileChange;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

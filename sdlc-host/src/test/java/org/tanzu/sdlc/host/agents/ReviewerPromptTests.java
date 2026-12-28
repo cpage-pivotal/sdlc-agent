@@ -8,8 +8,8 @@ import org.tanzu.sdlc.contract.Plan;
 import org.tanzu.sdlc.contract.Repo;
 import org.tanzu.sdlc.contract.ReviewKind;
 import org.tanzu.sdlc.contract.ReviewRequest;
-import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
-import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
+import org.tanzu.sdlc.host.workspace.Diff;
+import org.tanzu.sdlc.host.workspace.Diff.FileChange;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
