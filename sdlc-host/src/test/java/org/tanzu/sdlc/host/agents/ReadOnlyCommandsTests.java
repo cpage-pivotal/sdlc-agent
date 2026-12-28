@@ -74,6 +74,28 @@ class ReadOnlyCommandsTests {
 		assertThat(ReadOnlyCommands.refusal("cat " + this.clone.resolve("pom.xml"), this.clone)).isEmpty();
 	}
 
+	/**
+	 * git diff compares two files as they are when one is outside the repository, without
+	 * being told {@code --no-index}.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "git diff /dev/null ../secret.txt", "git diff pom.xml ../secret.txt",
+			"git diff -- /dev/null ../secret.txt", "git diff pom.xml ../secret*", "git --no-pager diff pom.xml ../secret.txt",
+			"git blame --contents ../secret.txt pom.xml", "git blame --contents=../secret.txt pom.xml",
+			"git grep -f ../secret.txt", "git grep -f../secret.txt" })
+	void gitIsRefusedAFileOutsideTheClone(String line) {
+		assertThat(ReadOnlyCommands.refusal(line, this.clone))
+			.hasValueSatisfying(reason -> assertThat(reason).contains("outside the clone"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "git diff HEAD -- pom.xml src/main/java/*.java", "git log --since=2.weeks -- src",
+			"git show HEAD:src/main/java/App.java", "git blame -L 1,20 pom.xml", "git grep -n \"/dev/null-ish\" -- src",
+			"git ls-files '*.java'", "git diff --stat origin/main...HEAD" })
+	void gitReadsTheClone(String line) {
+		assertThat(ReadOnlyCommands.refusal(line, this.clone)).isEmpty();
+	}
+
 	@Test
 	void aLinkOutOfTheCloneIsRefusedNamedOrGlobbed() throws IOException {
 		Files.createSymbolicLink(this.clone.resolve("src/main/java/leak.txt"), this.dir.resolve("secret.txt"));
