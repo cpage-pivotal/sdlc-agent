@@ -5,6 +5,7 @@ import java.util.List;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
+import org.tanzu.sdlc.contract.HostPaths;
 import org.tanzu.sdlc.contract.Repo;
 import org.tanzu.sdlc.host.identity.RunUser;
 
@@ -38,7 +39,7 @@ class RunController {
 	 * @param repo the repository's name, for a host that no longer has the run open (the
 	 * deployer names the dev app after it)
 	 */
-	@DeleteMapping("/runs/{runId}")
+	@DeleteMapping(HostPaths.RUN)
 	ResponseEntity<Void> release(@PathVariable String runId, @RequestParam(required = false) @Nullable String repo,
 			Authentication authentication) {
 		RunUser user = RunUser.of(authentication);

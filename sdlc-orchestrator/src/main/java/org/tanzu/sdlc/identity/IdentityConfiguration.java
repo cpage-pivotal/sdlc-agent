@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.tanzu.sdlc.broker.CredentialBroker;
 import org.tanzu.sdlc.broker.HttpCredentialBroker;
 import org.tanzu.sdlc.broker.InstanceIdentity;
+import org.tanzu.sdlc.contract.Role;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -139,10 +140,9 @@ class IdentityConfiguration {
 	}
 
 	@Bean
-	GrantCheck grantCheck(ObjectProvider<CredentialBroker> broker, UserTokens tokens, IdentityProperties identity,
-			BrokerProperties properties) {
+	GrantCheck grantCheck(ObjectProvider<CredentialBroker> broker, UserTokens tokens, BrokerProperties properties) {
 		CredentialBroker available = broker.getIfAvailable();
-		return new GrantCheck(tokens, available, delegations(available, tokens), identity.requiredSystems(),
+		return new GrantCheck(tokens, available, delegations(available, tokens), Role.allBrokerSystems(),
 				properties.urlForBrowser());
 	}
 

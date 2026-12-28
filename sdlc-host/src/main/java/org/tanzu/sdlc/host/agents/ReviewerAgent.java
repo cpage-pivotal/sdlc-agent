@@ -7,10 +7,12 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.tanzu.agent.a2a.failure.TaskFailedException;
+import org.tanzu.sdlc.contract.AgentNames;
 import org.tanzu.sdlc.contract.Finding;
 import org.tanzu.sdlc.contract.ReviewKind;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.ReviewRequest;
+import org.tanzu.sdlc.contract.Role;
 import org.tanzu.sdlc.host.agents.RunTurns.Turn;
 import org.tanzu.sdlc.host.workspace.RunWorkspace;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
@@ -57,15 +59,10 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 	private final RunTurns turns;
 
 	ReviewerAgent(RunTurns turns) {
-		super(new Builder().name("sdlc-reviewer").description("Reviews a commit of the run's branch"),
+		super(new Builder().name(Role.REVIEWER.appName()).description("Reviews a commit of the run's branch"),
 				ParameterizedTypeReference.forType(ReviewRequest.class),
 				ParameterizedTypeReference.forType(ReviewReport.class));
 		this.turns = turns;
-	}
-
-	/** The ACP agent reviewing for the given kind, e.g. {@code security-reviewer}. */
-	public static String agent(ReviewKind kind) {
-		return kind.name().toLowerCase(Locale.ROOT) + "-reviewer";
 	}
 
 	@Override
@@ -74,7 +71,7 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 			RunWorkspace workspace = turn.run().workspace();
 			turn.run().repo(request.repo());
 			workspace.checkout(request.repo(), request.headSha(), turn.git());
-			String agent = agent(request.kind());
+			String agent = AgentNames.reviewer(request.kind());
 			Diff change = workspace.diffAgainstBase(request.repo().baseBranch(), MAX_DIFF);
 			String lastReviewed = turn.run().lastReviewed(agent);
 			Optional<Diff> since = (lastReviewed != null) ? workspace.diffSince(lastReviewed, MAX_DIFF)

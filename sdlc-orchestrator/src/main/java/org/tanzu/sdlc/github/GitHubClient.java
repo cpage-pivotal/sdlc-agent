@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 
 import org.jspecify.annotations.Nullable;
 import org.tanzu.sdlc.broker.CredentialBroker;
+import org.tanzu.sdlc.contract.BrokerSystems;
 import org.tanzu.sdlc.identity.UserCredentials;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -30,7 +31,7 @@ import org.springframework.web.client.RestClient;
  */
 public class GitHubClient {
 
-	static final String SYSTEM = "github";
+	static final String SYSTEM = BrokerSystems.GITHUB;
 
 	private static final String API_VERSION = "2022-11-28";
 

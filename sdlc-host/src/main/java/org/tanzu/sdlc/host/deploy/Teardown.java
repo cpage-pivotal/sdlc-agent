@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import org.tanzu.sdlc.broker.CredentialBroker;
+import org.tanzu.sdlc.contract.BrokerSystems;
 import org.tanzu.sdlc.host.identity.RunDelegations;
 import org.tanzu.sdlc.host.identity.RunUser;
 import org.tanzu.sdlc.host.run.HostRun;
@@ -51,7 +52,7 @@ final class Teardown implements RunCleanup {
 		}
 		String appName = DevApps.name(this.properties.appNamePrefix(), repoName, runId);
 		Optional<CredentialBroker.ResourceAccessToken> credential = this.delegations.credential(runId, user,
-				"cloud-foundry");
+				BrokerSystems.CLOUD_FOUNDRY);
 		if (credential.isEmpty()) {
 			logger.info("Not deleting " + appName + ": no broker");
 			return;

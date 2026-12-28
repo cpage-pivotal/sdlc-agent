@@ -2,8 +2,10 @@ package org.tanzu.sdlc.host.deploy;
 
 import java.net.URI;
 
+import org.tanzu.sdlc.contract.AgentNames;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
+import org.tanzu.sdlc.contract.Role;
 import org.tanzu.sdlc.host.agents.RunTurns;
 import org.tanzu.sdlc.host.agents.RunTurns.Turn;
 import org.tanzu.sdlc.host.deploy.ArtifactBuilder.Artifact;
@@ -27,8 +29,6 @@ import org.springframework.core.ParameterizedTypeReference;
  */
 final class DeployerAgent extends AbstractAgent<DeployRequest, DeployResult> {
 
-	static final String AGENT = "deployer";
-
 	private static final int MAX_OUTPUT = 4_000;
 
 	private final RunTurns turns;
@@ -40,7 +40,7 @@ final class DeployerAgent extends AbstractAgent<DeployRequest, DeployResult> {
 	private final DeployProperties properties;
 
 	DeployerAgent(RunTurns turns, ArtifactBuilder builder, BitsTokens tokens, DeployProperties properties) {
-		super(new Builder().name("sdlc-deployer").description("Deploys a commit of the run's branch as a dev app"),
+		super(new Builder().name(Role.DEPLOYER.appName()).description("Deploys a commit of the run's branch as a dev app"),
 				ParameterizedTypeReference.forType(DeployRequest.class),
 				ParameterizedTypeReference.forType(DeployResult.class));
 		this.turns = turns;
@@ -69,7 +69,7 @@ final class DeployerAgent extends AbstractAgent<DeployRequest, DeployResult> {
 					this.properties.bitsFetches());
 			try {
 				URI bits = this.properties.bitsBaseUrl().resolve("/bits/" + token);
-				DeployerReport report = this.turns.ask(turn, context, AGENT, DeployerReport.class,
+				DeployerReport report = this.turns.ask(turn, context, AgentNames.DEPLOYER, DeployerReport.class,
 						continuing -> prompt(request, appName, artifact, bits));
 				return new DeployResult(report.deployed(), appName, report.deployed() ? report.url() : null,
 						report.reason());

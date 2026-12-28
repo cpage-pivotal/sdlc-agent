@@ -1,7 +1,8 @@
 package org.tanzu.sdlc.host.role;
 
 import java.util.List;
-import java.util.Locale;
+
+import org.tanzu.sdlc.contract.Role;
 
 /**
  * Which pipeline role a host plays. One codebase runs as three CF apps, and the role
@@ -15,23 +16,23 @@ import java.util.Locale;
 public enum HostRole {
 
 	/** {@code sdlc-coder}: changes the run's branch; the host commits and pushes. */
-	CODER(false, List.of("github"), true),
+	CODER(Role.CODER, false, true),
 
 	/** {@code sdlc-reviewer}: reads a commit and reports findings. */
-	REVIEWER(true, List.of("github"), false),
+	REVIEWER(Role.REVIEWER, true, false),
 
 	/** {@code sdlc-deployer}: pushes a dev build through cloud-foundry-mcp, as the user. */
-	DEPLOYER(false, List.of("github", "cloud-foundry"), true);
+	DEPLOYER(Role.DEPLOYER, false, true);
+
+	private final Role role;
 
 	private final boolean readOnly;
 
-	private final List<String> brokerSystems;
-
 	private final boolean toolchains;
 
-	HostRole(boolean readOnly, List<String> brokerSystems, boolean toolchains) {
+	HostRole(Role role, boolean readOnly, boolean toolchains) {
+		this.role = role;
 		this.readOnly = readOnly;
-		this.brokerSystems = brokerSystems;
 		this.toolchains = toolchains;
 	}
 
@@ -45,7 +46,7 @@ public enum HostRole {
 
 	/** The broker's target systems a run needs the user to have granted. */
 	public List<String> brokerSystems() {
-		return this.brokerSystems;
+		return this.role.brokerSystems();
 	}
 
 	/** Whether the role builds code, and so needs the JDK and Node the repository asks for. */
@@ -55,7 +56,7 @@ public enum HostRole {
 
 	/** The CF app the role runs as, and the name its agent card gives. */
 	public String appName() {
-		return "sdlc-" + name().toLowerCase(Locale.ROOT);
+		return this.role.appName();
 	}
 
 }

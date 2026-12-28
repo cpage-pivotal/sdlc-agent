@@ -3,6 +3,8 @@ package org.tanzu.sdlc.identity;
 import java.net.URI;
 import java.util.List;
 
+import org.tanzu.sdlc.contract.FailureCodes;
+
 /**
  * The user hasn't granted one or more systems to the credential broker, which a run
  * needs: they grant them on the broker's page, then try again.
@@ -10,7 +12,7 @@ import java.util.List;
 public class GrantRequiredException extends RuntimeException {
 
 	/** The failure code, the same a host fails its task with. */
-	public static final String CODE = "user_delegation_required";
+	public static final String CODE = FailureCodes.USER_DELEGATION_REQUIRED;
 
 	private final List<String> systems;
 

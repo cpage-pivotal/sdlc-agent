@@ -10,11 +10,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
-import org.tanzu.sdlc.agents.Role;
 import org.tanzu.sdlc.agents.RunAgents;
 import org.tanzu.sdlc.contract.AgentAnswer;
+import org.tanzu.sdlc.contract.AgentNames;
 import org.tanzu.sdlc.contract.AgentQuestion;
 import org.tanzu.sdlc.contract.AgentQuestion.Exchange;
+import org.tanzu.sdlc.contract.ReviewKind;
+import org.tanzu.sdlc.contract.Role;
 import org.tanzu.sdlc.identity.SignInRequiredException;
 import org.tanzu.sdlc.identity.SignedInUser;
 import org.tanzu.sdlc.question.Question.Status;
@@ -207,10 +209,10 @@ public class Questions {
 
 		static Recipient of(@Nullable Actor actor) {
 			return switch (actor) {
-				case CODER -> new Recipient(actor, Role.CODER, "coder");
-				case SECURITY -> new Recipient(actor, Role.REVIEWER, "security-reviewer");
-				case STANDARDS -> new Recipient(actor, Role.REVIEWER, "standards-reviewer");
-				case DEPLOYER -> new Recipient(actor, Role.DEPLOYER, "deployer");
+				case CODER -> new Recipient(actor, Role.CODER, AgentNames.CODER);
+				case SECURITY -> new Recipient(actor, Role.REVIEWER, AgentNames.reviewer(ReviewKind.SECURITY));
+				case STANDARDS -> new Recipient(actor, Role.REVIEWER, AgentNames.reviewer(ReviewKind.STANDARDS));
+				case DEPLOYER -> new Recipient(actor, Role.DEPLOYER, AgentNames.DEPLOYER);
 				case null, default ->
 					throw new IllegalArgumentException("Ask the coder, a reviewer or the deployer");
 			};

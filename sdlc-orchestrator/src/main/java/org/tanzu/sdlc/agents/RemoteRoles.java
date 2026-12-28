@@ -22,9 +22,11 @@ import org.tanzu.sdlc.contract.AgentQuestion;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.DeployRequest;
 import org.tanzu.sdlc.contract.DeployResult;
+import org.tanzu.sdlc.contract.HostPaths;
 import org.tanzu.sdlc.contract.ImplementRequest;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.ReviewRequest;
+import org.tanzu.sdlc.contract.Role;
 import org.tanzu.sdlc.identity.UserTokens;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -191,7 +193,7 @@ public class RemoteRoles implements RunAgents.Factory {
 		boolean released = true;
 		for (Role role : Role.values()) {
 			URI uri = UriComponentsBuilder.fromUri(baseUrl(role, runId))
-				.path("/runs/{runId}")
+				.path(HostPaths.RUN)
 				.queryParamIfPresent("repo", Optional.ofNullable(repoName))
 				.buildAndExpand(runId)
 				.encode()
@@ -210,7 +212,7 @@ public class RemoteRoles implements RunAgents.Factory {
 
 	private AgentAnswer ask(Role role, String runId, String ownerId, AgentQuestion question) {
 		AgentAnswer answer = this.questions.post()
-			.uri(questionsUri(role, runId).build().encode().toUri())
+			.uri(uri(role, runId, HostPaths.QUESTIONS, runId))
 			.headers(h -> h.setBearerAuth(this.tokens.accessToken(ownerId)))
 			.body(question)
 			.retrieve()
@@ -220,14 +222,21 @@ public class RemoteRoles implements RunAgents.Factory {
 
 	private void stopQuestion(Role role, String runId, String ownerId, String questionId) {
 		this.client.delete()
-			.uri(questionsUri(role, runId).pathSegment(questionId).build().encode().toUri())
+			.uri(uri(role, runId, HostPaths.QUESTION, runId, questionId))
 			.headers(h -> h.setBearerAuth(this.tokens.accessToken(ownerId)))
 			.retrieve()
 			.toBodilessEntity();
 	}
 
-	private UriComponentsBuilder questionsUri(Role role, String runId) {
-		return UriComponentsBuilder.fromUri(baseUrl(role, runId)).pathSegment("runs", runId, "questions");
+	/**
+	 * A {@link HostPaths path} of the host the run is pinned to.
+	 */
+	private URI uri(Role role, String runId, String path, Object... variables) {
+		return UriComponentsBuilder.fromUri(baseUrl(role, runId))
+			.path(path)
+			.buildAndExpand(variables)
+			.encode()
+			.toUri();
 	}
 
 	/**

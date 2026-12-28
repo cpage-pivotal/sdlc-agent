@@ -5,6 +5,7 @@ import java.time.Instant;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.failure.FailureReason;
+import org.tanzu.sdlc.contract.RunBranch;
 import org.tanzu.sdlc.pipeline.ApprovalDecision;
 import org.tanzu.sdlc.ticket.Ticket;
 
@@ -15,7 +16,7 @@ import org.tanzu.sdlc.ticket.Ticket;
  * @param owner the id ({@code sub}) of the user who started it: every call of the run is
  * made as them, and only they see and act on it
  * @param repository {@code owner/name}
- * @param branch the run's branch, {@code sdlc/<id>}
+ * @param branch the run's branch, {@link RunBranch}
  * @param ticket what it started from
  * @param status where it is
  * @param stage the pipeline node it is at or stopped at, absent before the first
@@ -29,14 +30,11 @@ public record Run(String id, String owner, String repository, String branch, Tic
 		@Nullable String stage, int iteration, @Nullable ApprovalDecision decision, @Nullable String pullRequest,
 		@Nullable String deployUrl, @Nullable FailureReason failure, Instant createdAt, Instant updatedAt) {
 
-	/** The prefix of a run's branch, which the coder host creates. */
-	public static final String BRANCH_PREFIX = "sdlc/";
-
 	/**
 	 * A run that starts now.
 	 */
 	public static Run started(String id, String owner, Ticket ticket, Instant now) {
-		return new Run(id, owner, ticket.repo().fullName(), BRANCH_PREFIX + id, ticket, RunStatus.RUNNING, null, 0,
+		return new Run(id, owner, ticket.repo().fullName(), RunBranch.of(id), ticket, RunStatus.RUNNING, null, 0,
 				null, null, null, null, now, now);
 	}
 

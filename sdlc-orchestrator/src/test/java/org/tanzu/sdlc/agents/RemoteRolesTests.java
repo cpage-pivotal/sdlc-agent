@@ -20,6 +20,7 @@ import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.AgentQuestion;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.ImplementRequest;
+import org.tanzu.sdlc.contract.Role;
 import org.tanzu.sdlc.identity.TestIdentity;
 
 import org.springframework.ai.agent.Agent;

@@ -10,6 +10,7 @@ import org.springaicommunity.acp.harness.session.AcpHarnessSession;
 import org.springaicommunity.acp.harness.session.SessionPrincipal;
 import org.tanzu.agent.a2a.server.A2aCallers;
 import org.tanzu.sdlc.broker.CredentialBroker;
+import org.tanzu.sdlc.contract.BrokerSystems;
 import org.tanzu.sdlc.host.identity.RunDelegations;
 import org.tanzu.sdlc.host.identity.RunUser;
 import org.tanzu.sdlc.host.role.HostRole;
@@ -79,7 +80,7 @@ public final class RunTurns {
 			GitAuth git = GitAuth.anonymous();
 			for (String system : this.role.brokerSystems()) {
 				var credential = this.delegations.credential(run.id(), user, system);
-				if ("github".equals(system) && credential.isPresent()) {
+				if (BrokerSystems.GITHUB.equals(system) && credential.isPresent()) {
 					git = new GitAuth(credential.map(CredentialBroker.ResourceAccessToken::token).orElseThrow());
 				}
 			}
