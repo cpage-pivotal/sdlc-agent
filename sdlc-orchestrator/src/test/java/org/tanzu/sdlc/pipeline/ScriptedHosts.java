@@ -1,6 +1,9 @@
 package org.tanzu.sdlc.pipeline;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -40,6 +43,15 @@ public final class ScriptedHosts implements RunAgents {
 			DeployResult.class, (request, context) -> new DeployResult(true, "dev-demo-run",
 					"https://dev-demo-run.apps.example.com", "Deployed " + request.headSha()));
 
+	/** What each host says it runs: goose, the reviewer denying every permission and with the standards. */
+	public final Map<Role, AgentProfile> profiles = new ConcurrentHashMap<>(Map.of(Role.CODER,
+			new AgentProfile("goose", "coder-model", null, AgentProfile.Permissions.APPROVE, List.of(), null, List.of()),
+			Role.REVIEWER,
+			new AgentProfile("goose", "reviewer-model", "smart_approve", AgentProfile.Permissions.DENY,
+					List.of(STANDARDS.name()), null, List.of()),
+			Role.DEPLOYER, new AgentProfile("goose", "coder-model", null, AgentProfile.Permissions.APPROVE,
+					List.of("cf-dev-deploy"), null, List.of("cloud-foundry"))));
+
 	public final List<@Nullable String> released = new CopyOnWriteArrayList<>();
 
 	public final List<AgentQuestion> questions = new CopyOnWriteArrayList<>();
@@ -75,17 +87,9 @@ public final class ScriptedHosts implements RunAgents {
 		return this.deployer;
 	}
 
-	/** Each host runs goose; the reviewer denies every permission and has the standards. */
 	@Override
 	public AgentProfile profile(Role role) {
-		return switch (role) {
-			case CODER -> new AgentProfile("goose", "coder-model", null, AgentProfile.Permissions.APPROVE, List.of(),
-					null, List.of());
-			case REVIEWER -> new AgentProfile("goose", "reviewer-model", "smart_approve",
-					AgentProfile.Permissions.DENY, List.of(STANDARDS.name()), null, List.of());
-			case DEPLOYER -> new AgentProfile("goose", "coder-model", null, AgentProfile.Permissions.APPROVE,
-					List.of("cf-dev-deploy"), null, List.of("cloud-foundry"));
-		};
+		return Objects.requireNonNull(this.profiles.get(role));
 	}
 
 	@Override

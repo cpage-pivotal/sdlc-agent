@@ -343,7 +343,7 @@ class RunEventMapperTests {
 		return new Finding(kind, severity, rule, "App.java", 3, "Problem " + rule, "Fix it");
 	}
 
-	private static AgentEvent progress(String path, EncodedEvent... events) {
+	static AgentEvent progress(String path, EncodedEvent... events) {
 		return update(path, Message.builder()
 			.role(Message.Role.ROLE_AGENT)
 			.parts(ProgressMessages.parts(List.of(events)))

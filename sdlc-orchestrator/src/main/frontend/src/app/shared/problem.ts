@@ -51,6 +51,18 @@ export function describeCode(code: string): string {
       return 'You need push access to the repository.';
     case 'review_rules_not_loaded':
       return "A reviewer couldn't load the organization's rules, so its review doesn't count. Retry; if it fails again, the reviewer's log says why.";
+    case 'toolchain_unavailable':
+      return "The host couldn't install the Java or Node version the repository asks for. Check the versions it names, or retry.";
+    case 'repository_unavailable':
+      return "The host couldn't read the repository from GitHub. Retry; if it fails again, check that the repository and its base branch are still there.";
+    case 'repository_not_allowed':
+      return "The hosts aren't set up to work on repositories from this address.";
+    case 'push_rejected':
+      return "GitHub refused the push to the run's branch. Check the repository's branch rules, then retry.";
+    case 'session_busy':
+      return 'The agent is still finishing an earlier request of this run. Retry in a minute.';
+    case 'run_owned_by_another_user':
+      return 'Another user started this run on the agent host, so only they can go on with it.';
     default:
       return '';
   }

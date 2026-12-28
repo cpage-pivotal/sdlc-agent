@@ -1,3 +1,4 @@
+import runLog from '../../../mock/run-log.json';
 import { Finding, RunActivity, RunEvent } from '../runs/run.models';
 import { initialState, reduce, reduceAll } from './run-state';
 import { edgeState } from './stage';
@@ -35,6 +36,68 @@ const round0: RunActivity[] = [
   { type: 'stage.completed', data: { stage: 'reviews', actor: 'security', summary: '1 finding, 1 blocking', details: { headSha: '5b07d13aaaa', findings: [sec021] } } },
   { type: 'alert', data: { alert: 'finding_raised', actor: 'security', message: '1 finding', details: {} } },
 ];
+
+/** The logs the orchestrator's RunLogContractTests wrote, from the real pipeline. */
+const written = runLog as unknown as Record<keyof typeof runLog, RunActivity[]>;
+
+describe('the log the orchestrator writes', () => {
+  it('is read up to the approval', () => {
+    const state = reduceAll(log(...written.opening));
+
+    expect(state.plan).toEqual({ title: 'Rate-limit the checkout API', steps: expect.arrayContaining(['Tests for the limit and the reset']) });
+    expect(state.commits.map((c) => [c.round, c.sha.slice(0, 7), c.files.length])).toEqual([[0, '5b07d13', 4], [1, '9c41e2a', 4]]);
+    expect(state.reviews.map((r) => [r.round, r.actor, r.headSha.slice(0, 7), r.findings.map((f) => f.rule)])).toEqual([
+      [0, 'standards', '5b07d13', ['STD-014']],
+      [0, 'security', '5b07d13', ['SEC-021']],
+      [1, 'standards', '9c41e2a', ['STD-014']],
+      [1, 'security', '9c41e2a', []],
+    ]);
+    expect(state.deploy).toEqual({
+      deployed: true, url: 'https://dev-shop-RUN-ID.apps.dev.example.com', appName: 'dev-shop-RUN-ID', reason: 'A Spring Boot web app: deployed with 1G',
+    });
+    expect(state.edges['security-coder']?.label).toBe('r1 · SEC-021 · HIGH');
+    expect(state.status).toEqual(expect.objectContaining({ status: 'AWAITING_APPROVAL', stage: 'approve', iteration: 1, deployUrl: state.deploy!.url }));
+    expect(state.handoffs.map((h) => h.kind)).toEqual([
+      'ticket', 'plan', 'commit', 'clear', 'finding', 'commit', 'clear', 'clear', 'deploy', 'waiting',
+    ]);
+    expect(state.handoffs.filter((h) => h.alert === null).map((h) => h.kind)).toEqual(['plan']);
+  });
+
+  it('is read for each agent: its tool calls, plan, context, text and profile', () => {
+    const { coder, security, standards, deployer, triage } = reduceAll(log(...written.opening)).actors;
+
+    expect(coder.toolCalls.at(-1)).toEqual({ id: 'coder-1-2', title: 'bash ./mvnw -q test', kind: 'execute', status: 'completed' });
+    expect(coder.plan).toContainEqual({ content: 'edit RateLimitFilter.java', priority: 'medium', status: 'completed' });
+    expect(coder.usage).toEqual(expect.objectContaining({ used: 84480, size: 128000, percent: 66 }));
+    expect(coder.text).toContain('Tests pass.');
+    expect([triage, coder, security, standards, deployer].map((a) => a.profile?.runtime)).toEqual(['chat-client', 'opencode', 'goose', 'goose', 'goose']);
+    expect(security.profile).toEqual(expect.objectContaining({ mode: 'smart_approve', permissions: 'READ_ONLY', skills: ['security-review', 'org-standards'] }));
+  });
+
+  it('is read after each decision', () => {
+    const approved = reduceAll(log(...written.opening, ...written.approved));
+    expect(approved.status).toEqual(expect.objectContaining({ status: 'SUCCEEDED', pullRequest: 'https://github.com/acme/shop/pull/57' }));
+    expect(approved.handoffs.slice(-2).map((h) => [h.kind, h.link])).toEqual([['approved', null], ['pr', 'https://github.com/acme/shop/pull/57']]);
+
+    const rejected = reduceAll(log(...written.opening, ...written.rejected));
+    expect(rejected.status?.status).toBe('REJECTED');
+    expect(rejected.handoffs.at(-1)).toEqual(expect.objectContaining({ kind: 'rejected', text: 'Rejected: COMMENT', alert: expect.objectContaining({ kind: 'rejected' }) }));
+
+    const changed = reduceAll(log(...written.opening, ...written.changesRequested));
+    expect(changed.decisions.map((d) => [d.kind, d.comment])).toEqual([['CHANGES_REQUESTED', 'COMMENT']]);
+    expect(changed.incoming.coder).toEqual(['approver-coder']);
+    expect(changed.commits.map((c) => c.round)).toEqual([0, 1, 2]);
+    expect(changed.status).toEqual(expect.objectContaining({ status: 'AWAITING_APPROVAL', iteration: 2 }));
+  });
+
+  it('is read when a stage fails', () => {
+    const state = reduceAll(log(...written.failed));
+
+    expect(state.actors.coder).toEqual(expect.objectContaining({ phase: 'blocked', note: 'capacity' }));
+    expect(state.handoffs.at(-1)).toEqual(expect.objectContaining({ kind: 'failed', from: 'coder', alert: expect.objectContaining({ kind: 'failed' }) }));
+    expect(state.status?.failure).toEqual({ code: 'capacity', message: "This host's workspace volume has 12 MB left" });
+  });
+});
 
 describe('run state', () => {
   it('casts the hand-offs of a round: plan, commit, a clear review and a finding sent back', () => {

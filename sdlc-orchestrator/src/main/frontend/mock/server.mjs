@@ -2,214 +2,82 @@
 // `npm run mock`, then `npm run start:mock` and open http://localhost:4200.
 //
 // It plays the design's mock run (acme/shop #42 "Rate-limit the checkout API", PLAN.md E) as the orchestrator
-// would stream it: one round of review that sends a HIGH finding back, a fix, both reviews clear, a dev deploy,
+// streams it: one round of review that sends a HIGH finding back, a fix, both reviews clear, a dev deploy,
 // then the approval. The decision endpoint goes on from there. MOCK_SPEED=2 plays it twice as fast.
 //
-// The shapes are the orchestrator's (run.Run, run.RunActivity, run.ApprovalView, github.Comparison).
+// The events are the orchestrator's own: its test RunLogContractTests runs the pipeline and writes run-log.json.
+// The other shapes are written here, after the orchestrator's (run.Run, run.ApprovalView, github.Comparison).
 
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.MOCK_PORT ?? 8090);
 const SPEED = Number(process.env.MOCK_SPEED ?? 1);
 const REPO = 'acme/shop';
 const ISSUE_URL = 'https://github.com/acme/shop/issues/42';
-const SHA1 = '5b07d13a9e4c2f1b8d6a0c3e5f7a9b1c2d3e4f50';
-const SHA2 = '9c41e2a7b3d5f9e1c2a4b6d8f0e2c4a6b8d0f2e4';
+
+/** The events of a run up to its approval (`opening`), and those that follow each decision. */
+const LOG = JSON.parse(readFileSync(new URL('./run-log.json', import.meta.url), 'utf8'));
+const completed = (events, stage, actor) =>
+  events.findLast((e) => e.type === 'stage.completed' && e.data.stage === stage && (!actor || e.data.actor === actor))?.data;
+const FILES = completed(LOG.opening, 'implement').details.files;
+const ROUNDS = LOG.opening.at(-1).data.iteration;
 
 const runs = new Map();
-let toolIds = 0;
 
 const plan = {
   repo: { fullName: REPO, cloneUrl: `https://github.com/${REPO}.git`, baseBranch: 'main' },
   title: 'Rate-limit the checkout API',
   summary: 'Limit checkout requests per user with a token bucket, and answer 429 with Retry-After.',
-  steps: [
-    'Token-bucket filter on /api/checkout',
-    '429 with Retry-After when the bucket is empty',
-    'Capacity and refill in configuration',
-    'Tests for the limit and the reset',
-  ],
+  steps: completed(LOG.opening, 'triage').details.steps,
   issueUrl: ISSUE_URL,
 };
 
-const sec021 = {
-  kind: 'SECURITY', severity: 'HIGH', rule: 'SEC-021', file: 'src/main/java/com/acme/shop/checkout/RateLimitFilter.java',
-  line: 41, title: 'Rate-limit key read from X-Forwarded-For',
-  detail: 'Any client could send a new header per request and skip the limit. Key on the signed-in user.',
-};
-const std014 = {
-  kind: 'STANDARDS', severity: 'MEDIUM', rule: 'STD-014', file: 'src/main/java/com/acme/shop/checkout/RateLimitProperties.java',
-  line: 18, title: 'Default capacity is a magic number', detail: 'Name the default as a constant.',
-};
 const skills = {
   SECURITY: [{ name: 'secure-coding', commit: '3f9a1c2b7d10e5f6a7b8c9d0e1f2a3b4c5d6e7f8' }],
   STANDARDS: [{ name: 'org-standards', commit: '8ae7aaf85bd1c2d3e4f5a6b7c8d9e0f1a2b3c4d5' }],
 };
-const files1 = [
-  'src/main/java/com/acme/shop/checkout/RateLimitFilter.java',
-  'src/main/java/com/acme/shop/checkout/RateLimitProperties.java',
-  'src/main/resources/application.yaml',
-  'src/test/java/com/acme/shop/checkout/RateLimitFilterTests.java',
-];
-
-/** What each agent runs with (contract.AgentProfile), as the manifest sets the hosts up. */
-const FLASH = 'nvidia/Qwen3.8-Flash-Next-NVFP4';
-const profiles = {
-  triage: { runtime: 'chat-client', model: FLASH, skills: [], mcpServers: [] },
-  coder: { runtime: 'goose', model: FLASH, permissions: 'APPROVE', skills: [], mcpServers: [] },
-  reviewer: {
-    runtime: 'goose', model: 'Qwen/Qwen3.8-27B-FP8', mode: 'smart_approve', permissions: 'READ_ONLY',
-    skills: ['security-review', 'org-standards'], skillsFrom: 'https://github.com/acme/sdlc-standards@main', mcpServers: [],
-  },
-  deployer: {
-    runtime: 'goose', model: FLASH, permissions: 'APPROVE', skills: ['cf-dev-deploy'],
-    skillsFrom: 'https://github.com/acme/sdlc-standards@main', mcpServers: ['cloud-foundry'],
-  },
-};
-const profile = (actor, of = actor) => [0, 'agent.profile', { actor, profile: profiles[of] }];
-
-/** [seconds after the previous step, type, data] */
-function opening(id) {
-  const app = `dev-shop-${id}`;
-  return [
-    [0, 'status', { status: 'RUNNING', iteration: 0 }],
-    [0.3, 'stage.started', { stage: 'triage', actor: 'triage', iteration: 0 }],
-    profile('triage'),
-    [0, 'alert', { alert: 'started', actor: 'triage', message: 'Reading the ticket: Rate-limit the checkout API', details: { issueUrl: ISSUE_URL } }],
-    [1.5, 'text', { actor: 'triage', text: 'A per-user token bucket in front of checkout, configurable, with tests.', reasoning: false }],
-    [1.5, 'stage.completed', { stage: 'triage', actor: 'triage', summary: plan.title, details: { steps: plan.steps } }],
-    ...coderTurn(0, SHA1, files1, 'Add a token-bucket rate limit to checkout', [
-      'read_file CheckoutController.java', 'write RateLimitFilter.java', 'write RateLimitProperties.java',
-      'edit application.yaml', 'write RateLimitFilterTests.java', './mvnw -q test',
-    ], [9, 22, 31, 38, 44]),
-    [0, 'alert', { alert: 'change_ready', actor: 'coder', message: `Pushed ${SHA1.slice(0, 7)} for review`, details: { headSha: SHA1, files: 4 } }],
-    ...reviews(0, SHA1, [std014], [sec021]),
-    [0.3, 'stage.started', { stage: 'implement', actor: 'coder', iteration: 1 }],
-    ...coderTurn(1, SHA2, [files1[0], files1[3]], 'Key the bucket on the principal, not a header', [
-      'read_file RateLimitFilter.java', 'edit RateLimitFilter.java', 'grep -rn X-Forwarded-For src', './mvnw -q test',
-    ], [58, 66, 71, 74], true),
-    [0, 'alert', { alert: 'fix_applied', actor: 'coder', message: `Pushed ${SHA2.slice(0, 7)} for round 1`, details: { headSha: SHA2, iteration: 1, files: 2 } }],
-    ...reviews(1, SHA2, [std014], []),
-    ...deployAndWait(1, app, id),
-  ];
+/** Seconds before each event, so that the run can be followed. */
+function pause({ type, data }) {
+  switch (type) {
+    case 'text':
+      return 1.2;
+    case 'tool-call':
+      return { pending: 0.8, in_progress: 0.4 }[data.status] ?? 1.4;
+    case 'stage.started':
+      return 0.4;
+    case 'stage.completed':
+      return 0.8;
+    default:
+      return 0;
+  }
 }
 
-function coderTurn(round, sha, files, summary, tools, usage, started = false) {
-  const steps = started ? [] : [[0.3, 'stage.started', { stage: 'implement', actor: 'coder', iteration: round }]];
-  steps.push(profile('coder'));
-  steps.push([0.6, 'plan', { actor: 'coder', entries: tools.slice(0, 4).map((content, i) => ({ content, status: i === 0 ? 'in_progress' : 'pending' })) }]);
-  tools.forEach((title, i) => {
-    const toolId = `coder-${round}-${i}-${(toolIds += 1)}`;
-    steps.push([0.8, 'tool-call', { actor: 'coder', id: toolId, title, kind: title.startsWith('read') || title.startsWith('grep') ? 'read' : title.startsWith('./') ? 'execute' : 'edit', status: 'pending' }]);
-    steps.push([0.4, 'tool-call', { actor: 'coder', id: toolId, status: 'in_progress' }]);
-    steps.push([1.4, 'tool-call', { actor: 'coder', id: toolId, status: 'completed' }]);
-    if (usage[i] !== undefined) {
-      steps.push([0, 'usage', { actor: 'coder', contextUsed: Math.round(usage[i] * 1280), contextSize: 128000 }]);
+/**
+ * A part of the log as this run's: its id, what its approver wrote (or didn't), and the rounds of changes it has
+ * been through since the log's own.
+ */
+function events(part, run, comment = null) {
+  const later = Math.max(0, run.iteration - ROUNDS);
+  const own = (key, value) => {
+    if (key === 'iteration') {
+      return value && value + later;
     }
-    steps.push([0, 'plan', { actor: 'coder', entries: tools.slice(0, 4).map((content, j) => ({ content, status: j <= i ? 'completed' : j === i + 1 ? 'in_progress' : 'pending' })) }]);
-  });
-  steps.push([0.5, 'text', { actor: 'coder', text: `${summary}. Tests pass.`, reasoning: false }]);
-  steps.push([0.8, 'stage.completed', { stage: 'implement', actor: 'coder', summary, details: { headSha: sha, branch: 'sdlc/run', files } }]);
-  return steps;
-}
-
-function reviews(round, sha, standards, security) {
-  const tool = (actor, i, title) => [
-    [0.5, 'tool-call', { actor, id: `${actor}-${round}-${i}`, title, kind: 'read', status: 'in_progress' }],
-    [1.6, 'tool-call', { actor, id: `${actor}-${round}-${i}`, status: 'completed' }],
-  ];
-  const report = (actor, findings) => {
-    const blocking = findings.filter((f) => f.severity === 'HIGH' || f.severity === 'CRITICAL');
-    const rules = findings.map((f) => f.rule);
-    const short = sha.slice(0, 7);
-    const count = findings.length ? `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}${blocking.length ? `, ${blocking.length} blocking` : ''}` : 'No findings';
-    return [
-      [0.6, 'stage.completed', { stage: 'reviews', actor, summary: count, details: { headSha: sha, findings } }],
-      [0, 'alert', blocking.length
-        ? { alert: 'finding_raised', actor, message: `${count} in ${short}`, details: { findings: findings.length, blocking: blocking.length, rules } }
-        : { alert: 'all_clear', actor, message: findings.length ? `Nothing blocking in ${short}; ${count}` : `Nothing to flag in ${short}`, details: { findings: findings.length, rules } }],
-    ];
+    if (typeof value !== 'string') {
+      return value;
+    }
+    if (value === 'COMMENT') {
+      return comment ?? undefined;
+    }
+    return (comment ? value.replace('COMMENT', () => comment) : value.replace(': COMMENT', ''))
+      .replaceAll('RUN-ID', run.id)
+      .replace(/^(coder|security|standards|deploy)-\d+-\d+$/, (id) => (later ? `${id}-${later}` : id));
   };
-  return [
-    [0.4, 'stage.started', { stage: 'reviews', actor: 'pipeline', iteration: round }],
-    [0, 'stage.started', { stage: 'reviews', actor: 'security', iteration: round }],
-    [0, 'stage.started', { stage: 'reviews', actor: 'standards', iteration: round }],
-    profile('security', 'reviewer'),
-    profile('standards', 'reviewer'),
-    [0.5, 'plan', { actor: 'security', entries: [
-      { content: 'Where does the bucket key come from?', status: 'in_progress' },
-      { content: 'Look for other trusted client headers', status: 'pending' },
-      { content: 'The 429 response leaks nothing', status: 'pending' }] }],
-    ...tool('standards', 0, 'read_file RateLimitProperties.java'),
-    [0, 'usage', { actor: 'standards', contextUsed: 14000 + round * 8000, contextSize: 128000 }],
-    ...tool('security', 0, 'read_file RateLimitFilter.java'),
-    [0, 'usage', { actor: 'security', contextUsed: 16000 + round * 11000, contextSize: 128000 }],
-    ...tool('standards', 1, 'read_file application.yaml'),
-    ...report('standards', standards),
-    [0, 'plan', { actor: 'security', entries: [
-      { content: 'Where does the bucket key come from?', status: 'completed' },
-      { content: 'Look for other trusted client headers', status: 'in_progress' },
-      { content: 'The 429 response leaks nothing', status: 'pending' }] }],
-    ...tool('security', 1, 'grep -rn getHeader src/main'),
-    ...tool('security', 2, 'read_file CheckoutController.java'),
-    ...report('security', security),
-    [0, 'stage.completed', { stage: 'reviews', actor: 'pipeline', summary: '', details: { headSha: sha, blocking: security.length > 0 } }],
-  ];
+  return JSON.parse(JSON.stringify(LOG[part]), own);
 }
 
-function deployAndWait(round, app, id) {
-  const url = `https://${app}.apps.dev.example.com`;
-  return [
-    [0.4, 'stage.started', { stage: 'deploy', actor: 'deployer', iteration: round }],
-    profile('deployer'),
-    [0.6, 'tool-call', { actor: 'deployer', id: `deploy-${round}-0`, title: 'read_file pom.xml', kind: 'read', status: 'in_progress' }],
-    [1.2, 'tool-call', { actor: 'deployer', id: `deploy-${round}-0`, status: 'completed' }],
-    [0, 'usage', { actor: 'deployer', contextUsed: 9000, contextSize: 128000 }],
-    [0.4, 'tool-call', { actor: 'deployer', id: `deploy-${round}-1`, title: `pushApplicationFromSource ${app}`, kind: 'execute', status: 'pending' }],
-    [0.4, 'tool-call', { actor: 'deployer', id: `deploy-${round}-1`, status: 'in_progress' }],
-    [5, 'tool-call', { actor: 'deployer', id: `deploy-${round}-1`, status: 'completed' }],
-    [0, 'usage', { actor: 'deployer', contextUsed: 17000, contextSize: 128000 }],
-    [0.6, 'stage.completed', { stage: 'deploy', actor: 'deployer', summary: 'A Spring Boot web app: deployed with 1G', details: { appName: app, url } }],
-    [0, 'alert', { alert: 'deploy_succeeded', actor: 'deployer', message: `Running at ${url}`, details: { url, appName: app } }],
-    [0.4, 'stage.started', { stage: 'approve', actor: 'approver', iteration: round }],
-    [0.2, 'alert', { alert: 'awaiting_approval', actor: 'pipeline', message: 'Ready for your decision: Rate-limit the checkout API', details: { headSha: SHA2, unresolved: false, deployUrl: url } }],
-    [0, 'status', { status: 'AWAITING_APPROVAL', stage: 'approve', iteration: round, deployUrl: url }],
-  ];
-}
-
-function afterDecision(run, kind, comment) {
-  const round = run.iteration;
-  const done = [[0, 'decision', comment ? { kind, comment } : { kind }],
-    [0.2, 'status', { status: 'RUNNING', stage: 'approve', iteration: round }],
-    [0.2, 'stage.completed', { stage: 'approve', actor: 'approver', summary: kind, details: comment ? { comment } : {} }]];
-  const cleanup = [
-    [0.4, 'stage.started', { stage: 'cleanup', actor: 'pipeline', iteration: round }],
-    [1.2, 'stage.completed', { stage: 'cleanup', actor: 'pipeline', summary: 'APPROVED', details: {} }],
-  ];
-  if (kind === 'APPROVED') {
-    const pr = 'https://github.com/acme/shop/pull/57';
-    return [...done,
-      [0.4, 'stage.started', { stage: 'openPullRequest', actor: 'pipeline', iteration: round }],
-      [1.5, 'stage.completed', { stage: 'openPullRequest', actor: 'pipeline', summary: 'APPROVED', details: { pullRequest: pr } }],
-      [0, 'alert', { alert: 'pr_opened', actor: 'pipeline', message: 'Pull request #57 is open', details: { url: pr, number: 57, created: true } }],
-      ...cleanup,
-      [0.2, 'status', { status: 'SUCCEEDED', stage: 'cleanup', iteration: round, pullRequest: pr }]];
-  }
-  if (kind === 'REJECTED') {
-    return [...done,
-      [0, 'alert', { alert: 'rejected', actor: 'pipeline', message: comment ? `Rejected: ${comment}` : 'Rejected', details: comment ? { comment } : {} }],
-      ...cleanup,
-      [0.2, 'status', { status: 'REJECTED', stage: 'cleanup', iteration: round }]];
-  }
-  const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
-  return [...done,
-    [0, 'alert', { alert: 'changes_requested', actor: 'pipeline', message: `Changes requested: ${comment}`, details: { comment } }],
-    [0.4, 'stage.started', { stage: 'implement', actor: 'coder', iteration: round }],
-    ...coderTurn(round, sha, [files1[0]], 'Log the rejected key at debug level', ['edit RateLimitFilter.java', './mvnw -q test'], [62, 65], true),
-    [0, 'alert', { alert: 'fix_applied', actor: 'coder', message: `Pushed ${sha.slice(0, 7)} for round ${round}`, details: { headSha: sha, iteration: round, files: 1 } }],
-    ...reviews(round, sha, [std014], []),
-    ...deployAndWait(round, `dev-shop-${run.id}`, run.id)];
-}
+const REVIEWERS = ['security', 'standards'];
+const DECIDED = { APPROVED: 'approved', REJECTED: 'rejected', CHANGES_REQUESTED: 'changesRequested' };
 
 function newRun(id, ticket) {
   const now = new Date().toISOString();
@@ -217,24 +85,26 @@ function newRun(id, ticket) {
     id, owner: 'u-mock', repository: REPO, branch: `sdlc/${id}`, ticket, status: 'RUNNING', stage: null, iteration: 0,
     decision: null, pullRequest: null, deployUrl: null, failure: null, createdAt: now, updatedAt: now, title: ticket.title,
   };
-  const entry = { run, events: [], questions: [], clients: new Set(), timer: null };
+  const entry = { run, events: [], played: [], steps: [], questions: [], clients: new Set(), timer: null };
   runs.set(id, entry);
-  play(entry, opening(id));
+  play(entry, events('opening', run));
   return entry;
 }
 
 function play(entry, steps) {
-  let i = 0;
+  Object.assign(entry, { played: [], steps });
   const next = () => {
-    if (i >= steps.length) {
+    if (entry.steps.length === 0) {
       entry.timer = null;
       return;
     }
-    const [, type, data] = steps[i++];
-    emit(entry, type, data);
-    entry.timer = setTimeout(next, ((steps[i]?.[0] ?? 0) * 1000) / SPEED);
+    const event = entry.steps[0];
+    entry.steps = entry.steps.slice(1);
+    entry.played.push(event);
+    emit(entry, event.type, event.data);
+    entry.timer = setTimeout(next, ((entry.steps.length > 0 ? pause(entry.steps[0]) : 0) * 1000) / SPEED);
   };
-  entry.timer = setTimeout(next, ((steps[0]?.[0] ?? 0) * 1000) / SPEED);
+  entry.timer = setTimeout(next, (pause(steps[0]) * 1000) / SPEED);
 }
 
 function emit(entry, type, data) {
@@ -246,7 +116,7 @@ function emit(entry, type, data) {
     Object.assign(run, { status: data.status, stage: data.stage ?? run.stage, iteration: data.iteration,
       pullRequest: data.pullRequest ?? run.pullRequest, deployUrl: data.deployUrl ?? null, failure: data.failure ?? null });
   }
-  if (type === 'stage.started' && data.actor !== 'security' && data.actor !== 'standards') {
+  if (type === 'stage.started' && !REVIEWERS.includes(data.actor)) {
     Object.assign(run, { stage: data.stage, iteration: data.iteration });
   }
   for (const client of entry.clients) {
@@ -287,15 +157,20 @@ function send(response, event) {
 
 function approvalView(entry) {
   const run = entry.run;
-  const head = [...entry.events].reverse().find((e) => e.type === 'stage.completed' && e.data.stage === 'implement')?.data.details.headSha ?? SHA2;
-  const report = (kind, findings) => ({ kind, headSha: head, findings, summary: findings.length ? '1 finding' : 'No findings', skills: skills[kind] });
+  const change = completed(entry.events, 'implement');
+  const head = change.details.headSha;
+  const deploy = completed(entry.events, 'deploy');
+  const report = (kind) => {
+    const { summary, details } = completed(entry.events, 'reviews', kind.toLowerCase());
+    return { kind, headSha: head, findings: details.findings, summary, skills: skills[kind] };
+  };
   return {
     packet: {
       plan,
-      change: { branch: run.branch, headSha: head, files: files1, summary: 'Key the bucket on the principal, not a header' },
+      change: { branch: run.branch, headSha: head, files: change.details.files, summary: change.summary },
       iteration: run.iteration,
-      verdict: { headSha: head, reports: [report('SECURITY', []), report('STANDARDS', [std014])] },
-      deploy: { deployed: true, appName: `dev-shop-${run.id}`, url: run.deployUrl, reason: 'A Spring Boot web app: deployed with 1G' },
+      verdict: { headSha: head, reports: [report('SECURITY'), report('STANDARDS')] },
+      deploy: { deployed: true, ...deploy.details, reason: deploy.summary },
       deployFailure: null,
     },
     unresolved: false,
@@ -305,10 +180,10 @@ function approvalView(entry) {
 }
 
 const comparison = {
-  base: 'main', head: SHA2, status: 'ahead', aheadBy: 2, behindBy: 0, totalCommits: 2,
+  base: 'main', head: completed(LOG.opening, 'implement').details.headSha, status: 'ahead', aheadBy: 2, behindBy: 0, totalCommits: 2,
   htmlUrl: `https://github.com/${REPO}/compare/main...sdlc/run`,
   files: [
-    { filename: files1[0], previousFilename: null, status: 'added', additions: 68, deletions: 0, patch: [
+    { filename: FILES[0], previousFilename: null, status: 'added', additions: 68, deletions: 0, patch: [
       '@@ -0,0 +1,68 @@',
       '+package com.acme.shop.checkout;',
       '+',
@@ -328,7 +203,7 @@ const comparison = {
       '+    chain.doFilter(request, response);',
       '+  }',
       '+}'].join('\n') },
-    { filename: files1[1], previousFilename: null, status: 'added', additions: 24, deletions: 0, patch: [
+    { filename: FILES[1], previousFilename: null, status: 'added', additions: 24, deletions: 0, patch: [
       '@@ -0,0 +1,24 @@',
       '+@ConfigurationProperties("shop.rate-limit")',
       '+public record RateLimitProperties(@DefaultValue("20") int capacity,',
@@ -342,14 +217,14 @@ const comparison = {
       '-    // (see #42)',
       '-',
       '     return ResponseEntity.ok(this.orders.place(cart, principal));'].join('\n') },
-    { filename: files1[2], previousFilename: null, status: 'modified', additions: 5, deletions: 0, patch: [
+    { filename: FILES[2], previousFilename: null, status: 'modified', additions: 5, deletions: 0, patch: [
       '@@ -12,0 +13,5 @@',
       '+shop:',
       '+  rate-limit:',
       '+    capacity: 20',
       '+    refill-per-minute: 20',
       '+    paths: /api/checkout'].join('\n') },
-    { filename: files1[3], previousFilename: null, status: 'added', additions: 112, deletions: 0, patch: null },
+    { filename: FILES[3], previousFilename: null, status: 'added', additions: 112, deletions: 0, patch: null },
   ],
 };
 
@@ -480,7 +355,7 @@ createServer(async (request, response) => {
       }
       entry.run.status = 'RUNNING';
       entry.run.decision = { kind, comment: comment ?? null };
-      play(entry, afterDecision(entry.run, kind, comment?.trim() || null));
+      play(entry, events(DECIDED[kind], entry.run, comment?.trim() || null));
       return json(response, 200, entry.run);
     }
     if (action === '/cancel' && method === 'POST') {
@@ -490,7 +365,9 @@ createServer(async (request, response) => {
     }
     if (action === '/retry' && method === 'POST') {
       emit(entry, 'status', { status: 'RUNNING', stage: entry.run.stage, iteration: entry.run.iteration });
-      play(entry, deployAndWait(entry.run.iteration, `dev-shop-${entry.run.id}`, entry.run.id));
+      // From the start of the stage it was at, as a checkpoint has it
+      const stage = entry.played.findLastIndex((e) => e.type === 'stage.started' && !REVIEWERS.includes(e.data.actor));
+      play(entry, [...entry.played, ...entry.steps].slice(Math.max(stage, 0)));
       return json(response, 200, entry.run);
     }
     if (action === '' && method === 'DELETE') {

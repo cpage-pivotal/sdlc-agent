@@ -133,6 +133,13 @@ The screenshots above come from it.
 cd sdlc-orchestrator/src/main/frontend && npm test
 ```
 
+The UI's tests and its mock read a run's events from [`mock/run-log.json`](sdlc-orchestrator/src/main/frontend/mock/run-log.json), which `RunLogContractTests` checks against the real pipeline. After changing an event, write the file again, then run the UI's tests:
+
+```shell
+./mvnw test -pl sdlc-orchestrator -am -Dtest=RunLogContractTests \
+    -Dsurefire.failIfNoSpecifiedTests=false -Drun-log.write=true
+```
+
 ### Deploy to Cloud Foundry
 
 The full system needs:
