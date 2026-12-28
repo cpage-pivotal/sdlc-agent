@@ -217,7 +217,7 @@ class RunEventMapperTests {
 	@Test
 	void theOpenedPullRequestIsAnnounced() {
 		PipelineOutcome outcome = new PipelineOutcome(PipelineOutcome.Result.PULL_REQUEST_OPENED, REPO, "sdlc/x",
-				"sha1", new PullRequest(7, "https://github.com/acme/demo/pull/7", "open", false, true), null);
+				"sha1", 1, new PullRequest(7, "https://github.com/acme/demo/pull/7", "open", false, true), null);
 		assertThat(this.mapper.map(new NodeCompletedEvent("", PipelineGraph.OPEN_PULL_REQUEST, outcome))).last()
 			.isInstanceOfSatisfying(Alert.class, alert -> {
 				assertThat(alert.alert()).isEqualTo(AlertKind.PR_OPENED);
@@ -226,6 +226,8 @@ class RunEventMapperTests {
 		// cleanup passes the same outcome on: no second announcement
 		assertThat(this.mapper.map(new NodeCompletedEvent("", PipelineGraph.CLEANUP, outcome)))
 			.noneMatch(Alert.class::isInstance);
+		assertThat(this.mapper.map(new NodeStartedEvent("", PipelineGraph.CLEANUP, outcome)))
+			.containsExactly(new StageStarted("cleanup", Actor.PIPELINE, 1));
 	}
 
 	@Test

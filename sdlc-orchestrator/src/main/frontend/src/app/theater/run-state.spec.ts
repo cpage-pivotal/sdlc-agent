@@ -1,6 +1,6 @@
 import runLog from '../../../mock/run-log.json';
 import { Finding, RunActivity, RunEvent } from '../runs/run.models';
-import { initialState, reduce, reduceAll } from './run-state';
+import { initialState, lastRound, reduce, reduceAll } from './run-state';
 import { edgeState } from './stage';
 
 const sec021: Finding = {
@@ -79,7 +79,10 @@ describe('the log the orchestrator writes', () => {
     expect(approved.status).toEqual(expect.objectContaining({ status: 'SUCCEEDED', pullRequest: 'https://github.com/acme/shop/pull/57' }));
     expect(approved.handoffs.slice(-2).map((h) => [h.kind, h.link])).toEqual([['approved', null], ['pr', 'https://github.com/acme/shop/pull/57']]);
 
+    expect([lastRound(approved), approved.status?.iteration]).toEqual([1, 1]);
+
     const rejected = reduceAll(log(...written.opening, ...written.rejected));
+    expect([lastRound(rejected), rejected.status?.iteration]).toEqual([1, 1]);
     expect(rejected.status?.status).toBe('REJECTED');
     expect(rejected.handoffs.at(-1)).toEqual(expect.objectContaining({ kind: 'rejected', text: 'Rejected: COMMENT', alert: expect.objectContaining({ kind: 'rejected' }) }));
 

@@ -159,9 +159,9 @@
     {"type":"stage.started","data":{"actor":"pipeline","iteration":1,"stage":"openPullRequest"}},
     {"type":"stage.completed","data":{"actor":"pipeline","details":{"pullRequest":"https://github.com/acme/shop/pull/57"},"stage":"openPullRequest","summary":"PULL_REQUEST_OPENED"}},
     {"type":"alert","data":{"actor":"pipeline","alert":"pr_opened","details":{"created":true,"number":57,"url":"https://github.com/acme/shop/pull/57"},"message":"Pull request #57 is open"}},
-    {"type":"stage.started","data":{"actor":"pipeline","iteration":0,"stage":"cleanup"}},
+    {"type":"stage.started","data":{"actor":"pipeline","iteration":1,"stage":"cleanup"}},
     {"type":"stage.completed","data":{"actor":"pipeline","details":{"pullRequest":"https://github.com/acme/shop/pull/57"},"stage":"cleanup","summary":"PULL_REQUEST_OPENED"}},
-    {"type":"status","data":{"iteration":0,"pullRequest":"https://github.com/acme/shop/pull/57","stage":"cleanup","status":"SUCCEEDED"}}
+    {"type":"status","data":{"iteration":1,"pullRequest":"https://github.com/acme/shop/pull/57","stage":"cleanup","status":"SUCCEEDED"}}
   ],
   "rejected": [
     {"type":"decision","data":{"comment":"COMMENT","kind":"REJECTED"}},
@@ -169,9 +169,9 @@
     {"type":"stage.started","data":{"actor":"approver","iteration":1,"stage":"approve"}},
     {"type":"stage.completed","data":{"actor":"approver","details":{"comment":"COMMENT"},"stage":"approve","summary":"REJECTED"}},
     {"type":"alert","data":{"actor":"pipeline","alert":"rejected","details":{"comment":"COMMENT"},"message":"Rejected: COMMENT"}},
-    {"type":"stage.started","data":{"actor":"pipeline","iteration":0,"stage":"cleanup"}},
+    {"type":"stage.started","data":{"actor":"pipeline","iteration":1,"stage":"cleanup"}},
     {"type":"stage.completed","data":{"actor":"pipeline","details":{},"stage":"cleanup","summary":"REJECTED"}},
-    {"type":"status","data":{"iteration":0,"stage":"cleanup","status":"REJECTED"}}
+    {"type":"status","data":{"iteration":1,"stage":"cleanup","status":"REJECTED"}}
   ],
   "changesRequested": [
     {"type":"decision","data":{"comment":"COMMENT","kind":"CHANGES_REQUESTED"}},

@@ -21,6 +21,7 @@ import { Problem, describeCode, problemOf } from '../shared/problem';
 import { FlowLog } from './flow-log';
 import { OnStageNow } from './on-stage-now';
 import { PipelineStageMap } from './pipeline-stage-map';
+import { lastRound } from './run-state';
 import { RunStore } from './run-store';
 
 const STAGE_NAMES: Record<string, string> = {
@@ -84,7 +85,8 @@ export class RunTheater implements OnInit {
       return '';
     }
     if (run.status !== 'RUNNING') {
-      return STATUS_NAMES[run.status];
+      const round = lastRound(this.store.state());
+      return round > 0 ? `${STATUS_NAMES[run.status]} · round ${round + 1}` : STATUS_NAMES[run.status];
     }
     const current = this.store.state().stage ?? (run.stage ? { name: run.stage, iteration: run.iteration } : null);
     if (!current) {

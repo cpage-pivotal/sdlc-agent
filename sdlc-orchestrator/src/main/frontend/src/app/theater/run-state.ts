@@ -252,6 +252,11 @@ export function reduceAll(events: RunEvent[], state = initialState()): RunState 
   return events.reduce(reduce, state);
 }
 
+/** The round of changes the run got to, 0 for the first: the coder's last. */
+export function lastRound(state: RunState): number {
+  return state.actors.coder.round;
+}
+
 type Of<T extends RunEvent['type']> = Extract<RunEvent, { type: T }>;
 
 function status(state: RunState, event: Of<'status'>): RunState {

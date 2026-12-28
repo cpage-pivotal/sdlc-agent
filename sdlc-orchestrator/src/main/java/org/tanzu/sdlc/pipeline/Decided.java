@@ -33,7 +33,7 @@ public record Decided(Candidate candidate, ApprovalDecision decision) {
 	public PipelineOutcome rejected() {
 		Change change = change();
 		return new PipelineOutcome(PipelineOutcome.Result.REJECTED, change.plan().repo(), change.summary().branch(),
-				change.summary().headSha(), null, this.decision.comment());
+				change.summary().headSha(), change.round().iteration(), null, this.decision.comment());
 	}
 
 }

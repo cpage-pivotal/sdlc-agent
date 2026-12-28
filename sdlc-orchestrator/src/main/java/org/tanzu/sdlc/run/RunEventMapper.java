@@ -139,6 +139,7 @@ public class RunEventMapper {
 			case Reviewed reviewed -> reviewed.change().round().iteration();
 			case Candidate candidate -> candidate.reviewed().change().round().iteration();
 			case Decided decided -> decided.change().round().iteration();
+			case PipelineOutcome outcome -> outcome.iteration();
 			case null, default -> 0;
 		};
 	}

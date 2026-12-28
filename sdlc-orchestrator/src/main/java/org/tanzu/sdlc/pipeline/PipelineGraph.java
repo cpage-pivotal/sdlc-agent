@@ -293,7 +293,8 @@ public class PipelineGraph {
 					PipelineGraph.this.properties.draftPullRequests());
 			PullRequest pullRequest = PipelineGraph.this.pullRequests.open(this.ownerId, draft);
 			return new PipelineOutcome(PipelineOutcome.Result.PULL_REQUEST_OPENED, plan.repo(),
-					change.summary().branch(), change.summary().headSha(), pullRequest, decided.decision().comment());
+					change.summary().branch(), change.summary().headSha(), change.round().iteration(),
+					pullRequest, decided.decision().comment());
 		}
 
 		/**
