@@ -2,9 +2,9 @@ package org.tanzu.sdlc.host.question;
 
 import java.util.List;
 
-import org.tanzu.sdlc.host.agents.HostProperties;
 import org.tanzu.sdlc.host.agents.RolePools;
 import org.tanzu.sdlc.host.identity.RunDelegations;
+import org.tanzu.sdlc.host.role.HostProperties;
 import org.tanzu.sdlc.host.run.HostRuns;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

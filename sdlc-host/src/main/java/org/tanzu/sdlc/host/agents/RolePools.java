@@ -22,6 +22,7 @@ import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
 import org.springaicommunity.acp.harness.permission.PermissionPolicy;
 import org.tanzu.sdlc.contract.AgentProfile;
+import org.tanzu.sdlc.host.role.HostRole;
 import org.tanzu.sdlc.host.toolchain.RunEnvironment;
 
 import org.springframework.util.Assert;

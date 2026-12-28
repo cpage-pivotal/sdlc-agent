@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 import org.springaicommunity.acp.harness.config.SkillSpec;
+import org.tanzu.sdlc.host.role.HostRole;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

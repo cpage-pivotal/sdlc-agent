@@ -6,6 +6,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.acp.harness.boot.AcpProperties;
 import org.springaicommunity.acp.harness.config.SkillSpec;
+import org.tanzu.sdlc.host.role.HostRole;
 
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;

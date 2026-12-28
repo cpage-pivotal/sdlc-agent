@@ -12,6 +12,7 @@ import org.tanzu.agent.a2a.server.A2aCallers;
 import org.tanzu.sdlc.broker.CredentialBroker;
 import org.tanzu.sdlc.host.identity.RunDelegations;
 import org.tanzu.sdlc.host.identity.RunUser;
+import org.tanzu.sdlc.host.role.HostRole;
 import org.tanzu.sdlc.host.run.HostRun;
 import org.tanzu.sdlc.host.run.HostRuns;
 import org.tanzu.sdlc.host.run.ToolCallLog;
