@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
 import org.tanzu.sdlc.host.identity.RunDelegations;
 import org.tanzu.sdlc.host.identity.RunUser;
@@ -36,9 +37,6 @@ import org.springframework.beans.factory.DisposableBean;
  * files of a run this host lost track of (a restart) are removed once they are that old.
  */
 public class HostRuns implements DisposableBean {
-
-	/** The failure code of a task for a run another user opened. */
-	public static final String NOT_THE_OWNER = "run_owned_by_another_user";
 
 	private static final Log logger = LogFactory.getLog(HostRuns.class);
 
@@ -77,8 +75,8 @@ public class HostRuns implements DisposableBean {
 
 	/**
 	 * The run with the given id, opened for the user if it isn't open yet.
-	 * @throws TaskFailedException {@value #NOT_THE_OWNER} if another user opened it;
-	 * {@value RunCapacity#CAPACITY} if a new run doesn't fit
+	 * @throws NotTheOwnerException if another user opened it
+	 * @throws TaskFailedException {@value RunCapacity#CAPACITY} if a new run doesn't fit
 	 * @throws IllegalArgumentException if the id can't name a run
 	 */
 	public HostRun open(String runId, RunUser user) {
@@ -91,14 +89,26 @@ public class HostRuns implements DisposableBean {
 			logger.info("Opening run " + id);
 			return new HostRun(id, user.id(), new RunWorkspace(directory, this.remotes), this.clock);
 		});
+		return owned(run, user);
+	}
+
+	/**
+	 * The user's run with the given id, if it is open.
+	 * @throws NotTheOwnerException if another user opened it
+	 */
+	public Optional<HostRun> findOwned(String runId, RunUser user) {
+		return find(runId).map(run -> owned(run, user));
+	}
+
+	private static HostRun owned(HostRun run, RunUser user) {
 		if (!run.ownerId().equals(user.id())) {
-			throw new TaskFailedException(NOT_THE_OWNER, "Run " + runId + " belongs to another user.");
+			throw new NotTheOwnerException(run.id());
 		}
 		return run;
 	}
 
 	/**
-	 * The run with the given id, if it is open.
+	 * The run with the given id, if it is open, whoever opened it.
 	 */
 	public Optional<HostRun> find(String runId) {
 		return Optional.ofNullable(this.runs.get(runId));
@@ -107,13 +117,13 @@ public class HostRuns implements DisposableBean {
 	/**
 	 * Releases a run: stops its agents, removes its files and forgets its delegations.
 	 * Releasing a run that isn't open removes whatever files it left.
-	 * @return false if another user owns it, and it was left alone
+	 * @throws NotTheOwnerException if another user opened it, and it was left alone
 	 */
-	public boolean release(String runId, String userId) {
-		HostRun run = this.runs.get(runId);
-		if (run != null && !run.ownerId().equals(userId)) {
-			return false;
-		}
+	public void release(String runId, RunUser user) {
+		release(runId, findOwned(runId, user).orElse(null));
+	}
+
+	private void release(String runId, @Nullable HostRun run) {
 		Path directory = this.volume.run(runId);
 		if (run != null) {
 			this.runs.remove(runId, run);
@@ -122,7 +132,6 @@ public class HostRuns implements DisposableBean {
 		this.volume.delete(runId);
 		this.delegations.release(runId);
 		logger.info("Released run " + runId + (Files.exists(directory) ? " (some files remain)" : ""));
-		return true;
 	}
 
 	/** The open runs. */
@@ -136,7 +145,7 @@ public class HostRuns implements DisposableBean {
 			for (HostRun run : this.runs.values()) {
 				if (run.idleSince(cutoff)) {
 					logger.info("Run " + run.id() + " has been idle since before " + cutoff + "; releasing it");
-					release(run.id(), run.ownerId());
+					release(run.id(), run);
 				}
 			}
 			try (Stream<Path> directories = Files.list(this.volume.root().resolve("runs"))) {

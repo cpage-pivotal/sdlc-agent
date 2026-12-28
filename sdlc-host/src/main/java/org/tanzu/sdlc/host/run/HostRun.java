@@ -2,10 +2,8 @@ package org.tanzu.sdlc.host.run;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -40,9 +38,7 @@ public final class HostRun {
 
 	private final Map<String, Agent<?, ?>> agents = new ConcurrentHashMap<>();
 
-	private final Map<String, String> reviewed = new ConcurrentHashMap<>();
-
-	private final Map<String, List<String>> reviews = new ConcurrentHashMap<>();
+	private final Map<String, ReviewLog> reviews = new ConcurrentHashMap<>();
 
 	private final Map<String, ToolCallLog> toolCalls = new ConcurrentHashMap<>();
 
@@ -147,33 +143,10 @@ public final class HostRun {
 	}
 
 	/**
-	 * The commit the given agent last reviewed in this run, if it did.
+	 * The commits the given agent was sent to review in this run.
 	 */
-	public @Nullable String lastReviewed(String agent) {
-		return this.reviewed.get(agent);
-	}
-
-	/**
-	 * Records that the given agent is starting on a commit.
-	 */
-	public void reviewing(String agent, String sha) {
-		this.reviews.computeIfAbsent(agent, a -> new CopyOnWriteArrayList<>()).add(sha);
-	}
-
-	/**
-	 * The commits the given agent was sent to review in this run, oldest first, with the
-	 * one it may still be reviewing last.
-	 */
-	public List<String> reviews(String agent) {
-		return List.copyOf(this.reviews.getOrDefault(agent, List.of()));
-	}
-
-	/**
-	 * Records that the given agent reviewed a commit, so that its next review, in the
-	 * same session, can be sent only what changed since.
-	 */
-	public void reviewed(String agent, String sha) {
-		this.reviewed.put(agent, sha);
+	public ReviewLog reviews(String agent) {
+		return this.reviews.computeIfAbsent(agent, a -> new ReviewLog());
 	}
 
 	boolean idleSince(Instant cutoff) {

@@ -39,6 +39,7 @@ import org.tanzu.sdlc.host.TestHosts;
 import org.tanzu.sdlc.host.progress.AcpHarnessEventCodec;
 import org.tanzu.sdlc.host.run.HostRun;
 import org.tanzu.sdlc.host.run.HostRuns;
+import org.tanzu.sdlc.host.run.NotTheOwnerException;
 import org.tanzu.sdlc.host.workspace.WorkspaceVolume;
 
 import org.springframework.ai.agent.Agent;
@@ -189,7 +190,7 @@ class CoderSessionWireTests {
 
 		Outcome bob = run(remote("token-bob"), ImplementRequest.of(plan()), runId);
 		assertThat(FailureReason.from(bob.failure()))
-			.hasValueSatisfying(reason -> assertThat(reason.code()).isEqualTo(HostRuns.NOT_THE_OWNER));
+			.hasValueSatisfying(reason -> assertThat(reason.code()).isEqualTo(NotTheOwnerException.CODE));
 	}
 
 	@Test

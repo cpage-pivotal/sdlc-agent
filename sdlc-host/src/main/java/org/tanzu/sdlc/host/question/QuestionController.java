@@ -8,7 +8,6 @@ import org.tanzu.sdlc.host.identity.RunUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -38,11 +37,6 @@ class QuestionController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void stop(@PathVariable String runId, @PathVariable String questionId, Authentication authentication) {
 		this.questions.stop(runId, RunUser.of(authentication), questionId);
-	}
-
-	@ExceptionHandler(Questions.NotTheOwnerException.class)
-	@ResponseStatus(HttpStatus.FORBIDDEN)
-	void notTheOwner() {
 	}
 
 }
