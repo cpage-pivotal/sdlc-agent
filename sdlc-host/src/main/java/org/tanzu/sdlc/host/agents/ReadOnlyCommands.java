@@ -29,9 +29,10 @@ import java.util.stream.Stream;
  * The paths are checked on the disk: a word that names an existing file must resolve,
  * through any link, inside the clone. A glob must have no link out of the clone within
  * its reach. The recursive commands don't follow the links they find, and the options
- * that make them are refused. git reads only its own repository, once the options that
- * point it elsewhere ({@code -C}, {@code --git-dir}, {@code --no-index}) are refused, so
- * its arguments aren't checked as paths.
+ * that make them are refused. git's arguments are checked as paths too: besides the
+ * options that point it elsewhere ({@code -C}, {@code --git-dir}, {@code --no-index}),
+ * {@code git diff} compares two files as they are when one is outside the repository, and
+ * {@code git blame --contents} prints any file it is given.
  */
 final class ReadOnlyCommands {
 
@@ -130,7 +131,7 @@ final class ReadOnlyCommands {
 		String name = command.getFirst().text();
 		List<Word> args = command.subList(1, command.size());
 		if (name.equals("git")) {
-			return gitRefusal(args.stream().map(Word::text).toList());
+			return gitRefusal(args, root);
 		}
 		Rule rule = COMMANDS.get(name);
 		if (rule == null) {
@@ -178,37 +179,51 @@ final class ReadOnlyCommands {
 		return Optional.empty();
 	}
 
-	private static Optional<String> gitRefusal(List<String> args) {
+	private static Optional<String> gitRefusal(List<Word> args, Path root) {
 		int i = 0;
-		while (i < args.size() && args.get(i).equals("--no-pager")) {
+		while (i < args.size() && args.get(i).text().equals("--no-pager")) {
 			i++;
 		}
 		if (i == args.size()) {
 			return Optional.of("`git` needs one of its read-only commands");
 		}
-		String command = args.get(i);
+		String command = args.get(i).text();
 		if (command.startsWith("-")) {
 			return Optional.of("`git " + command + "` is refused: only --no-pager may come before the command");
 		}
 		if (!GIT_COMMANDS.contains(command)) {
 			return Optional.of("`git " + command + "` is not one of git's read-only commands");
 		}
-		for (String arg : args.subList(i + 1, args.size())) {
-			if (arg.equals("--")) {
-				break;
+		boolean options = true;
+		for (Word arg : args.subList(i + 1, args.size())) {
+			String text = arg.text();
+			if (options && text.equals("--")) {
+				options = false;
+				continue;
 			}
-			if (command.equals("branch") && !GIT_BRANCH_LISTING.contains(arg)) {
-				return Optional.of("`git branch` may only list branches");
+			Optional<String> refusal = options ? gitOptionRefusal(command, text) : Optional.empty();
+			if (refusal.isEmpty()) {
+				refusal = pathRefusal(arg, options && text.startsWith("-") && text.length() > 1, root);
 			}
-			if (arg.startsWith("--")) {
-				String name = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
-				if (name.length() > 2 && GIT_REFUSED.stream().anyMatch(r -> r.startsWith(name))) {
-					return Optional.of("`git " + command + " " + name + "` is refused");
-				}
+			if (refusal.isPresent()) {
+				return refusal;
 			}
-			else if (command.equals("grep") && arg.startsWith("-") && arg.indexOf('O') > 0) {
-				return Optional.of("`git grep -O` is refused");
+		}
+		return Optional.empty();
+	}
+
+	private static Optional<String> gitOptionRefusal(String command, String arg) {
+		if (command.equals("branch") && !GIT_BRANCH_LISTING.contains(arg)) {
+			return Optional.of("`git branch` may only list branches");
+		}
+		if (arg.startsWith("--")) {
+			String name = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
+			if (name.length() > 2 && GIT_REFUSED.stream().anyMatch(r -> r.startsWith(name))) {
+				return Optional.of("`git " + command + " " + name + "` is refused");
 			}
+		}
+		else if (command.equals("grep") && arg.startsWith("-") && arg.indexOf('O') > 0) {
+			return Optional.of("`git grep -O` is refused");
 		}
 		return Optional.empty();
 	}
