@@ -4,7 +4,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -35,6 +34,7 @@ import org.tanzu.sdlc.host.identity.RunUser;
 import org.tanzu.sdlc.host.role.HostRole;
 import org.tanzu.sdlc.host.run.HostRun;
 import org.tanzu.sdlc.host.run.HostRuns;
+import org.tanzu.sdlc.host.run.NotTheOwnerException;
 import reactor.core.publisher.Sinks;
 
 import org.springframework.beans.factory.DisposableBean;
@@ -99,10 +99,7 @@ public class Questions implements DisposableBean {
 	 * @throws NotTheOwnerException if another user opened the run
 	 */
 	public AgentAnswer ask(String runId, RunUser user, AgentQuestion question) {
-		Optional<HostRun> run = this.runs.find(runId);
-		if (run.isPresent() && !run.get().ownerId().equals(user.id())) {
-			throw new NotTheOwnerException();
-		}
+		HostRun run = this.runs.findOwned(runId, user).orElse(null);
 		String mode = this.pools.questionMode();
 		if (mode == null) {
 			return new AgentAnswer(Outcome.UNAVAILABLE, "This agent's runtime has no mode that only reads.");
@@ -113,7 +110,7 @@ public class Questions implements DisposableBean {
 			return new AgentAnswer(Outcome.BUSY, "This agent is still answering another question.");
 		}
 		try {
-			AgentAnswer answer = answer(run.orElse(null), runId, user, question, mode, current);
+			AgentAnswer answer = answer(run, runId, user, question, mode, current);
 			return (answer.outcome() == Outcome.FAILED && this.runs.find(runId).isEmpty())
 					? new AgentAnswer(Outcome.FAILED, "The run ended before the agent answered.") : answer;
 		}
@@ -140,9 +137,7 @@ public class Questions implements DisposableBean {
 	 * @throws NotTheOwnerException if another user opened the run
 	 */
 	public void stop(String runId, RunUser user, String questionId) {
-		if (this.runs.find(runId).filter(run -> !run.ownerId().equals(user.id())).isPresent()) {
-			throw new NotTheOwnerException();
-		}
+		this.runs.findOwned(runId, user);
 		this.open.forEach((asked, question) -> {
 			if (asked.runId().equals(runId) && question.id().equals(questionId)) {
 				question.stop().tryEmitEmpty();
@@ -311,7 +306,7 @@ public class Questions implements DisposableBean {
 					.map(c -> c.describe(run.id(), repo))
 					.collect(Collectors.collectingAndThen(Collectors.joining(" "), s -> s.isEmpty() ? null : s));
 		return QuestionPrompt.of(question, user.displayName(), this.pools.questionTools(),
-				run.reviews(question.agent()), context);
+				run.reviews(question.agent()).commits(), context);
 	}
 
 	@Override
@@ -325,11 +320,6 @@ public class Questions implements DisposableBean {
 
 	/** A question being answered, and what stops it. */
 	private record Open(String id, Sinks.Empty<Void> stop) {
-	}
-
-	/** The run is another user's. */
-	public static final class NotTheOwnerException extends RuntimeException {
-
 	}
 
 }

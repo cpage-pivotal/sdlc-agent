@@ -9,11 +9,12 @@ import org.tanzu.sdlc.contract.HostPaths;
 import org.tanzu.sdlc.contract.Repo;
 import org.tanzu.sdlc.host.identity.RunUser;
 
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -40,13 +41,11 @@ class RunController {
 	 * deployer names the dev app after it)
 	 */
 	@DeleteMapping(HostPaths.RUN)
-	ResponseEntity<Void> release(@PathVariable String runId, @RequestParam(required = false) @Nullable String repo,
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void release(@PathVariable String runId, @RequestParam(required = false) @Nullable String repo,
 			Authentication authentication) {
 		RunUser user = RunUser.of(authentication);
-		HostRun run = this.runs.find(runId).orElse(null);
-		if (run != null && !run.ownerId().equals(user.id())) {
-			return ResponseEntity.status(403).build();
-		}
+		HostRun run = this.runs.findOwned(runId, user).orElse(null);
 		Repo known = (run != null) ? run.repo() : null;
 		String repoName = (repo != null) ? repo : (known != null) ? known.name() : null;
 		for (RunCleanup cleanup : this.cleanups) {
@@ -57,8 +56,7 @@ class RunController {
 				logger.warn("Cleanup of run " + runId + " failed; releasing it anyway", ex);
 			}
 		}
-		this.runs.release(runId, user.id());
-		return ResponseEntity.noContent().build();
+		this.runs.release(runId, user);
 	}
 
 }

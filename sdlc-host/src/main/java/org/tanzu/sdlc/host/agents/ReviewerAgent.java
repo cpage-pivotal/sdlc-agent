@@ -14,6 +14,7 @@ import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.ReviewRequest;
 import org.tanzu.sdlc.contract.Role;
 import org.tanzu.sdlc.host.agents.RunTurns.Turn;
+import org.tanzu.sdlc.host.run.ReviewLog;
 import org.tanzu.sdlc.host.workspace.RunWorkspace;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
@@ -73,14 +74,15 @@ public final class ReviewerAgent extends AbstractAgent<ReviewRequest, ReviewRepo
 			workspace.checkout(request.repo(), request.headSha(), turn.git());
 			String agent = AgentNames.reviewer(request.kind());
 			Diff change = workspace.diffAgainstBase(request.repo().baseBranch(), MAX_DIFF);
-			String lastReviewed = turn.run().lastReviewed(agent);
+			ReviewLog reviews = turn.run().reviews(agent);
+			String lastReviewed = reviews.lastFinished();
 			Optional<Diff> since = (lastReviewed != null) ? workspace.diffSince(lastReviewed, MAX_DIFF)
 					: Optional.empty();
-			turn.run().reviewing(agent, request.headSha());
+			reviews.started(request.headSha());
 			ReviewerReport report = this.turns.ask(turn, context, agent, ReviewerReport.class,
 					continuing -> prompt(request, change, continuing ? since : Optional.empty(), continuing));
 			requireRules(request.kind(), this.turns.loaded(turn, agent, skill(request.kind())));
-			turn.run().reviewed(agent, request.headSha());
+			reviews.finished(request.headSha());
 			List<Finding> findings = new ArrayList<>();
 			if (request.kind() == ReviewKind.SECURITY) {
 				findings.addAll(AgentInstructionFiles.findings(change));
