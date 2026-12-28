@@ -1,41 +1,28 @@
 package org.tanzu.sdlc.host.workspace;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 
 import org.eclipse.jgit.api.CreateBranchCommand;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.api.errors.TransportException;
-import org.eclipse.jgit.diff.DiffEntry;
-import org.eclipse.jgit.diff.DiffFormatter;
-import org.eclipse.jgit.diff.Edit;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.errors.RevisionSyntaxException;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
-import org.eclipse.jgit.revwalk.filter.RevFilter;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.PushResult;
 import org.eclipse.jgit.transport.RefSpec;
 import org.eclipse.jgit.transport.RemoteRefUpdate;
-import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.failure.FailureReason;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
@@ -208,7 +195,8 @@ public final class RunWorkspace {
 				}
 				Repository repository = git.getRepository();
 				ObjectId head = repository.resolve("HEAD");
-				return new Commit(head.name(), changedFiles(repository, repo.baseBranch(), head), changed);
+				return new Commit(head.name(), Diffs.changedFiles(repository, baseRef(repo.baseBranch()), head),
+						changed);
 			}
 		});
 	}
@@ -224,9 +212,7 @@ public final class RunWorkspace {
 			try (Git git = open()) {
 				Repository repository = git.getRepository();
 				ObjectId head = repository.resolve("HEAD");
-				RevCommit mergeBase = mergeBase(repository, baseBranch, head);
-				return (mergeBase != null) ? diff(repository, mergeBase, head, maxPatch)
-						: new Diff(head.name(), List.of(), "");
+				return Diffs.sinceBase(repository, baseRef(baseBranch), head, maxPatch);
 			}
 		});
 	}
@@ -247,38 +233,9 @@ public final class RunWorkspace {
 				if (since == null || !walk.isMergedInto(walk.parseCommit(since), walk.parseCommit(head))) {
 					return Optional.empty();
 				}
-				return Optional.of(diff(repository, walk.parseCommit(since), head, maxPatch));
+				return Optional.of(Diffs.between(repository, since, head, maxPatch));
 			}
 		});
-	}
-
-	private static Diff diff(Repository repository, RevCommit from, ObjectId to, int maxPatch) throws IOException {
-		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		try (DiffFormatter formatter = new DiffFormatter(out); RevWalk walk = new RevWalk(repository)) {
-			formatter.setRepository(repository);
-			formatter.setDetectRenames(true);
-			List<DiffEntry> entries = formatter.scan(walk.parseCommit(from).getTree(), walk.parseCommit(to).getTree());
-			List<FileChange> files = new ArrayList<>();
-			for (DiffEntry entry : entries) {
-				int added = 0;
-				int removed = 0;
-				for (Edit edit : formatter.toFileHeader(entry).toEditList()) {
-					added += edit.getLengthB();
-					removed += edit.getLengthA();
-				}
-				files.add(new FileChange(
-						(entry.getChangeType() == DiffEntry.ChangeType.DELETE) ? entry.getOldPath() : entry.getNewPath(),
-						entry.getChangeType().name().toLowerCase(Locale.ROOT), added, removed));
-			}
-			String patch = null;
-			if (maxPatch > 0) {
-				formatter.format(entries);
-				formatter.flush();
-				String text = out.toString(StandardCharsets.UTF_8);
-				patch = (text.length() <= maxPatch) ? text : null;
-			}
-			return new Diff(from.name(), files, patch);
-		}
 	}
 
 	/**
@@ -342,45 +299,8 @@ public final class RunWorkspace {
 		}
 	}
 
-	/**
-	 * The files the branch changes: from where it left the base branch to its head.
-	 */
-	private static List<String> changedFiles(Repository repository, String baseBranch, ObjectId head)
-			throws IOException, GitAPIException {
-		RevCommit mergeBase = mergeBase(repository, baseBranch, head);
-		if (mergeBase == null) {
-			return List.of();
-		}
-		try (RevWalk walk = new RevWalk(repository); ObjectReader reader = repository.newObjectReader()) {
-			CanonicalTreeParser from = new CanonicalTreeParser(null, reader, walk.parseCommit(mergeBase).getTree());
-			CanonicalTreeParser to = new CanonicalTreeParser(null, reader, walk.parseCommit(head).getTree());
-			Set<String> files = new LinkedHashSet<>();
-			try (Git git = Git.wrap(repository)) {
-				for (DiffEntry entry : git.diff().setOldTree(from).setNewTree(to).call()) {
-					files.add((entry.getChangeType() == DiffEntry.ChangeType.DELETE) ? entry.getOldPath()
-							: entry.getNewPath());
-				}
-			}
-			return new ArrayList<>(files);
-		}
-	}
-
-	/**
-	 * Where the head left the base branch, or null if the base branch isn't known.
-	 */
-	private static @Nullable RevCommit mergeBase(Repository repository, String baseBranch, ObjectId head)
-			throws IOException {
-		ObjectId base = repository.resolve("refs/remotes/" + ORIGIN + "/" + baseBranch);
-		if (base == null) {
-			return null;
-		}
-		try (RevWalk walk = new RevWalk(repository)) {
-			walk.setRevFilter(RevFilter.MERGE_BASE);
-			walk.markStart(walk.parseCommit(base));
-			walk.markStart(walk.parseCommit(head));
-			RevCommit found = walk.next();
-			return (found != null) ? walk.parseCommit(found) : null;
-		}
+	private static String baseRef(String baseBranch) {
+		return "refs/remotes/" + ORIGIN + "/" + baseBranch;
 	}
 
 	private Path directory(String name) {
@@ -424,33 +344,6 @@ public final class RunWorkspace {
 	private interface GitAction {
 
 		void call() throws GitAPIException, IOException;
-
-	}
-
-	/**
-	 * Changes between two commits.
-	 *
-	 * @param from the earlier commit
-	 * @param files what changed, file by file
-	 * @param patch the unified diff, or null if it was longer than asked for
-	 */
-	public record Diff(String from, List<FileChange> files, @Nullable String patch) {
-
-		public boolean isEmpty() {
-			return this.files.isEmpty();
-		}
-
-	}
-
-	/**
-	 * One file's change.
-	 *
-	 * @param path the file's path (the old one for a deletion)
-	 * @param change add, modify, delete, rename or copy
-	 * @param added lines added
-	 * @param removed lines removed
-	 */
-	public record FileChange(String path, String change, int added, int removed) {
 
 	}
 

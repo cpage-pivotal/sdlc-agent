@@ -19,7 +19,7 @@ import org.tanzu.sdlc.contract.Repo;
 import org.tanzu.sdlc.contract.SkillVersion;
 import org.tanzu.sdlc.host.TestHosts;
 import org.tanzu.sdlc.host.workspace.RunWorkspace.Commit;
-import org.tanzu.sdlc.host.workspace.RunWorkspace.FileChange;
+import org.tanzu.sdlc.host.workspace.Diff.FileChange;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -90,12 +90,12 @@ class RunWorkspaceTests {
 		reviewer.checkout(this.repo, head, GitAuth.anonymous());
 		assertThat(reviewer.repository().resolve("Stray.java")).doesNotExist();
 
-		RunWorkspace.Diff diff = reviewer.diffAgainstBase("main", 10_000);
+		Diff diff = reviewer.diffAgainstBase("main", 10_000);
 		assertThat(diff.files()).containsExactly(new FileChange("App.java", "modify", 1, 1));
 		assertThat(diff.patch()).contains("App.java", "+class App { int port = 8080; }", "-class App {}");
 
 		// Too long to send: the files are listed only
-		RunWorkspace.Diff tooLong = reviewer.diffAgainstBase("main", 20);
+		Diff tooLong = reviewer.diffAgainstBase("main", 20);
 		assertThat(tooLong.patch()).isNull();
 		assertThat(tooLong.files()).isEqualTo(diff.files());
 	}
@@ -113,7 +113,7 @@ class RunWorkspaceTests {
 
 		RunWorkspace reviewer = new RunWorkspace(this.tmp.resolve("reviewer"), FILES);
 		reviewer.checkout(this.repo, second, GitAuth.anonymous());
-		RunWorkspace.Diff since = reviewer.diffSince(first, 10_000).orElseThrow();
+		Diff since = reviewer.diffSince(first, 10_000).orElseThrow();
 		assertThat(since.from()).isEqualTo(first);
 		assertThat(since.files()).containsExactlyInAnyOrder(new FileChange("Audit.java", "add", 1, 0),
 				new FileChange("Payment.java", "modify", 1, 0));
@@ -124,6 +124,18 @@ class RunWorkspaceTests {
 		assertThat(reviewer.diffSince("0123456789abcdef0123456789abcdef01234567", 10_000)).isEmpty();
 		reviewer.checkout(this.repo, first, GitAuth.anonymous());
 		assertThat(reviewer.diffSince(second, 10_000)).isEmpty();
+	}
+
+	@Test
+	void aRenamedFileIsOneChangeToReviewAndTwoFilesOfTheCommit() throws IOException {
+		RunWorkspace workspace = new RunWorkspace(this.tmp.resolve("run"), FILES);
+		workspace.openBranch(this.repo, "sdlc/run-1", GitAuth.anonymous());
+		Files.move(workspace.repository().resolve("App.java"), workspace.repository().resolve("Main.java"));
+
+		Commit commit = workspace.commitAndPush(this.repo, "sdlc/run-1", "Rename\n", ALICE, GitAuth.anonymous());
+		assertThat(commit.files()).containsExactlyInAnyOrder("App.java", "Main.java");
+		assertThat(workspace.diffAgainstBase("main", 10_000).files())
+			.containsExactly(new FileChange("Main.java", "rename", 0, 0));
 	}
 
 	@Test

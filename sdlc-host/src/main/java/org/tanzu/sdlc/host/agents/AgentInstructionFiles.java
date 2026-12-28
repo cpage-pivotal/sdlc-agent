@@ -7,7 +7,7 @@ import java.util.Set;
 import org.tanzu.sdlc.contract.Finding;
 import org.tanzu.sdlc.contract.ReviewKind;
 import org.tanzu.sdlc.contract.Severity;
-import org.tanzu.sdlc.host.workspace.RunWorkspace.Diff;
+import org.tanzu.sdlc.host.workspace.Diff;
 
 /**
  * The files of a repository that coding agents read as instructions, not as code: its
