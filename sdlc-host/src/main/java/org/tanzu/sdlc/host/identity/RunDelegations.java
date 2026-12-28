@@ -14,6 +14,7 @@ import org.springaicommunity.acp.harness.mcp.McpCredentialsProvider;
 import org.tanzu.sdlc.broker.CredentialBroker;
 import org.tanzu.agent.a2a.failure.FailureReason;
 import org.tanzu.agent.a2a.failure.TaskFailedException;
+import org.tanzu.sdlc.contract.FailureCodes;
 
 /**
  * The broker delegations of the runs on this host: one per user and run, exchanged from
@@ -23,16 +24,10 @@ import org.tanzu.agent.a2a.failure.TaskFailedException;
  *
  * <p>
  * A broker answer a run can't go on without fails its A2A task with a reason: a system
- * the user hasn't granted is {@value #DELEGATION_REQUIRED}, with the broker's page to
- * grant it; a broker that can't be reached is {@value #BROKER_UNAVAILABLE}.
+ * the user hasn't granted is {@value FailureCodes#USER_DELEGATION_REQUIRED}, with the broker's page to
+ * grant it; a broker that can't be reached is {@value FailureCodes#BROKER_UNAVAILABLE}.
  */
 public class RunDelegations {
-
-	/** The failure code of a system the user hasn't granted to the broker yet. */
-	public static final String DELEGATION_REQUIRED = "user_delegation_required";
-
-	/** The failure code of a broker that failed to answer. */
-	public static final String BROKER_UNAVAILABLE = "broker_unavailable";
 
 	/** How long before it expires a delegation is replaced. */
 	private static final Duration MARGIN = Duration.ofMinutes(2);
@@ -63,8 +58,8 @@ public class RunDelegations {
 	 * Checks that the user has granted each system to the broker, exchanging their token
 	 * for a delegation first if the run has none yet. Without a broker, there is nothing
 	 * to check.
-	 * @throws TaskFailedException {@value #DELEGATION_REQUIRED} for the first system not
-	 * granted, {@value #BROKER_UNAVAILABLE} if the broker failed
+	 * @throws TaskFailedException {@value FailureCodes#USER_DELEGATION_REQUIRED} for the first system not
+	 * granted, {@value FailureCodes#BROKER_UNAVAILABLE} if the broker failed
 	 */
 	public void require(String runId, RunUser user, Collection<String> systems) {
 		systems.forEach(system -> credential(runId, user, system));
@@ -73,8 +68,8 @@ public class RunDelegations {
 	/**
 	 * The user's credential for a system, for the host's own calls (git, the CF API).
 	 * @return the credential, empty when the host runs without a broker
-	 * @throws TaskFailedException {@value #DELEGATION_REQUIRED} if the user hasn't granted
-	 * it, {@value #BROKER_UNAVAILABLE} if the broker failed
+	 * @throws TaskFailedException {@value FailureCodes#USER_DELEGATION_REQUIRED} if the user hasn't granted
+	 * it, {@value FailureCodes#BROKER_UNAVAILABLE} if the broker failed
 	 */
 	public Optional<CredentialBroker.ResourceAccessToken> credential(String runId, RunUser user, String system) {
 		CredentialBroker broker = this.broker;
@@ -87,7 +82,7 @@ public class RunDelegations {
 		return switch (response) {
 			case CredentialBroker.ResourceAccessToken token -> Optional.of(token);
 			case CredentialBroker.UserDelegationRequired required -> throw new TaskFailedException(
-					DELEGATION_REQUIRED, "Grant '" + system + "' to the credential broker first: "
+					FailureCodes.USER_DELEGATION_REQUIRED, "Grant '" + system + "' to the credential broker first: "
 							+ required.brokerAuthorizationUrl());
 		};
 	}
@@ -135,7 +130,7 @@ public class RunDelegations {
 			return call.get();
 		}
 		catch (CredentialBroker.BrokerException ex) {
-			throw new TaskFailedException(new FailureReason(BROKER_UNAVAILABLE,
+			throw new TaskFailedException(new FailureReason(FailureCodes.BROKER_UNAVAILABLE,
 					"The credential broker failed to " + what + "."), ex);
 		}
 	}

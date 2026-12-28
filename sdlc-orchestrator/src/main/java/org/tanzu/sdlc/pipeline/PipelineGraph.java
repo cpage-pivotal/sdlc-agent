@@ -8,7 +8,6 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 import org.tanzu.agent.a2a.failure.FailureReason;
-import org.tanzu.sdlc.agents.Role;
 import org.tanzu.sdlc.agents.RunAgents;
 import org.tanzu.sdlc.contract.AgentProfile;
 import org.tanzu.sdlc.contract.ChangeSummary;
@@ -17,6 +16,8 @@ import org.tanzu.sdlc.contract.DeployResult;
 import org.tanzu.sdlc.contract.Plan;
 import org.tanzu.sdlc.contract.ReviewKind;
 import org.tanzu.sdlc.contract.ReviewReport;
+import org.tanzu.sdlc.contract.Role;
+import org.tanzu.sdlc.contract.RunBranch;
 import org.tanzu.sdlc.github.PullRequest;
 import org.tanzu.sdlc.github.PullRequestDraft;
 import org.tanzu.sdlc.pipeline.ApprovalDecision.Kind;
@@ -325,7 +326,7 @@ public class PipelineGraph {
 		/** A branch the run made: never the base branch, nor one without the runs' prefix. */
 		private static boolean isRunBranch(PipelineOutcome outcome) {
 			String branch = outcome.branch();
-			return branch != null && branch.startsWith("sdlc/") && !branch.equals(outcome.repo().baseBranch());
+			return RunBranch.isOne(branch) && !branch.equals(outcome.repo().baseBranch());
 		}
 
 		/**

@@ -4,10 +4,13 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.eclipse.jgit.lib.PersonIdent;
+import org.tanzu.sdlc.contract.AgentNames;
 import org.tanzu.sdlc.contract.ChangeSummary;
 import org.tanzu.sdlc.contract.ImplementRequest;
 import org.tanzu.sdlc.contract.Plan;
 import org.tanzu.sdlc.contract.Repo;
+import org.tanzu.sdlc.contract.Role;
+import org.tanzu.sdlc.contract.RunBranch;
 import org.tanzu.sdlc.host.agents.RunTurns.Turn;
 import org.tanzu.sdlc.host.identity.RunUser;
 import org.tanzu.sdlc.host.workspace.RunWorkspace;
@@ -29,23 +32,15 @@ import org.springframework.core.ParameterizedTypeReference;
  */
 public final class CoderAgent extends AbstractAgent<ImplementRequest, ChangeSummary> {
 
-	/** The ACP agent's name, which names its session and its instructions. */
-	public static final String AGENT = "coder";
-
 	private static final String CO_AUTHOR = "Co-authored-by: sdlc-coder <sdlc-coder@users.noreply.github.com>";
 
 	private final RunTurns turns;
 
 	CoderAgent(RunTurns turns) {
-		super(new Builder().name("sdlc-coder").description("Implements a plan on the run's branch"),
+		super(new Builder().name(Role.CODER.appName()).description("Implements a plan on the run's branch"),
 				ParameterizedTypeReference.forType(ImplementRequest.class),
 				ParameterizedTypeReference.forType(ChangeSummary.class));
 		this.turns = turns;
-	}
-
-	/** The run's branch. */
-	public static String branch(String runId) {
-		return "sdlc/" + runId;
 	}
 
 	@Override
@@ -53,11 +48,11 @@ public final class CoderAgent extends AbstractAgent<ImplementRequest, ChangeSumm
 		Repo repo = request.plan().repo();
 		try (Turn turn = this.turns.begin(context)) {
 			String runId = turn.run().id();
-			String branch = branch(runId);
+			String branch = RunBranch.of(runId);
 			RunWorkspace workspace = turn.run().workspace();
 			turn.run().repo(repo);
 			workspace.openBranch(repo, branch, turn.git());
-			CoderReport report = this.turns.ask(turn, context, AGENT, CoderReport.class,
+			CoderReport report = this.turns.ask(turn, context, AgentNames.CODER, CoderReport.class,
 					continuing -> prompt(request, branch, continuing));
 			RunWorkspace.Commit commit = workspace.commitAndPush(repo, branch,
 					message(report, request.plan(), runId), author(turn.user()), turn.git());

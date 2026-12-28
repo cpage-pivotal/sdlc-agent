@@ -6,7 +6,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
-import org.tanzu.sdlc.agents.Role;
 import org.tanzu.sdlc.agents.RunAgents;
 import org.tanzu.sdlc.contract.AgentAnswer;
 import org.tanzu.sdlc.contract.AgentProfile;
@@ -17,6 +16,7 @@ import org.tanzu.sdlc.contract.DeployResult;
 import org.tanzu.sdlc.contract.ImplementRequest;
 import org.tanzu.sdlc.contract.ReviewReport;
 import org.tanzu.sdlc.contract.ReviewRequest;
+import org.tanzu.sdlc.contract.Role;
 import org.tanzu.sdlc.contract.SkillVersion;
 
 import org.springframework.ai.agent.Agent;

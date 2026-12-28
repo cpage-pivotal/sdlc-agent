@@ -6,6 +6,7 @@ import java.util.Set;
 import com.agentclientprotocol.sdk.spec.AcpSchema;
 import org.jspecify.annotations.Nullable;
 import org.springaicommunity.acp.harness.permission.PermissionPolicy;
+import org.tanzu.sdlc.contract.BrokerSystems;
 
 /**
  * What a question's fork may do on goose: load a skill, run a shell command that only
@@ -16,7 +17,7 @@ import org.springaicommunity.acp.harness.permission.PermissionPolicy;
 final class GooseQuestionPermissions implements PermissionPolicy {
 
 	/** The MCP server a question may read from. */
-	static final String CLOUD_FOUNDRY = "cloud-foundry";
+	static final String CLOUD_FOUNDRY = BrokerSystems.CLOUD_FOUNDRY;
 
 	/** The tools of cloud-foundry-mcp that change nothing. */
 	static final Set<String> CLOUD_FOUNDRY_READS = Set.of("applicationsList", "applicationDetails", "applicationLogs",

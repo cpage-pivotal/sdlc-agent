@@ -95,7 +95,7 @@ The coding agents themselves are Spring AI `Agent`s too: `AcpHarnessAgent`, from
 |---|---|
 | `sdlc-orchestrator` | Spring Boot app: the pipeline graph, GitHub, identity, the run API and SSE stream, and the Angular UI (`src/main/frontend`). |
 | `sdlc-host` | Spring Boot app: one agent host, run as `sdlc-coder`, `sdlc-reviewer` or `sdlc-deployer` (`SDLC_HOST_ROLE`). What each role's agents run on is in `src/main/resources/roles`, and their instructions are in `src/main/resources/agents`. |
-| `sdlc-contract` | The records the orchestrator and the hosts exchange: plans, findings, review reports, deploy results. |
+| `sdlc-contract` | The records the orchestrator and the hosts exchange (plans, findings, review reports, deploy results), and the names they share. |
 | `a2a-agent-bridge` | What Spring AI Agent's A2A modules leave out: SSE streaming, the caller's identity on the server, and forwarding a run's progress events. |
 | `sdlc-broker-client` | The hosts' client for the credential broker, authenticated with the CF instance identity (mTLS). |
 | `sdlc-wire-tests` | End-to-end tests of the orchestrator and hosts together, with scripted agents, GitHub and broker. |

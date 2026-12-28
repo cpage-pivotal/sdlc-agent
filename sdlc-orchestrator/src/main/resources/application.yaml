@@ -29,9 +29,8 @@ sdlc:
     client-secret: ${OIDC_CLIENT_SECRET:}
     # Who may use the app: verified emails, comma-separated. Anyone else who signs in is refused; empty is nobody.
     allowed-emails: ${SDLC_ALLOWED_EMAILS:}
-    # What a user must have granted the broker before a run starts: every system a host's role uses
-    required-systems: github, cloud-foundry
-    # The orchestrator's own delegation: issues, the diff, the pull request
+    # The orchestrator's own delegation: issues, the diff, the pull request. A run also needs every system
+    # a host's role uses (Role, in sdlc-contract).
     broker-systems: github
   github:
     api-url: https://api.github.com

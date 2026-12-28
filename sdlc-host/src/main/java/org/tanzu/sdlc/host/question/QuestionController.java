@@ -2,6 +2,7 @@ package org.tanzu.sdlc.host.question;
 
 import org.tanzu.sdlc.contract.AgentAnswer;
 import org.tanzu.sdlc.contract.AgentQuestion;
+import org.tanzu.sdlc.contract.HostPaths;
 import org.tanzu.sdlc.host.identity.RunUser;
 
 import org.springframework.http.HttpStatus;
@@ -28,12 +29,12 @@ class QuestionController {
 	}
 
 	/** Answers once the agent has, which can take {@code sdlc.questions.timeout}. */
-	@PostMapping("/runs/{runId}/questions")
+	@PostMapping(HostPaths.QUESTIONS)
 	AgentAnswer ask(@PathVariable String runId, @RequestBody AgentQuestion question, Authentication authentication) {
 		return this.questions.ask(runId, RunUser.of(authentication), question);
 	}
 
-	@DeleteMapping("/runs/{runId}/questions/{questionId}")
+	@DeleteMapping(HostPaths.QUESTION)
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	void stop(@PathVariable String runId, @PathVariable String questionId, Authentication authentication) {
 		this.questions.stop(runId, RunUser.of(authentication), questionId);

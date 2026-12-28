@@ -9,8 +9,7 @@ import org.jspecify.annotations.Nullable;
  * read-only fork of the agent's session, which the agent itself never hears of.
  *
  * @param id the question's id, by which it can be stopped
- * @param agent the ACP agent asked: {@code coder}, {@code security-reviewer},
- * {@code standards-reviewer} or {@code deployer}
+ * @param agent the ACP agent asked, by its {@link AgentNames name}
  * @param question what to answer
  * @param earlier the questions this agent answered before in the run, oldest first: each
  * fork is new, so a follow-up brings them along
