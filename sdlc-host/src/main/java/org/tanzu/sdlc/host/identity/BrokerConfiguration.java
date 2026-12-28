@@ -9,7 +9,7 @@ import org.apache.commons.logging.LogFactory;
 import org.tanzu.sdlc.broker.CredentialBroker;
 import org.tanzu.sdlc.broker.HttpCredentialBroker;
 import org.tanzu.sdlc.broker.InstanceIdentity;
-import org.tanzu.sdlc.host.agents.HostProperties;
+import org.tanzu.sdlc.host.role.HostProperties;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

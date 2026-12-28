@@ -19,10 +19,10 @@ import org.tanzu.agent.a2a.progress.ModelFrameCodec;
 import org.tanzu.agent.a2a.server.A2aCallers;
 import org.tanzu.agent.a2a.server.ProgressForwardingExecutor;
 import org.tanzu.sdlc.contract.AgentProfile;
-import org.tanzu.sdlc.host.agents.HostProperties;
 import org.tanzu.sdlc.host.agents.RoleAgent;
 import org.tanzu.sdlc.host.agents.RolePools;
 import org.tanzu.sdlc.host.progress.AcpHarnessEventCodec;
+import org.tanzu.sdlc.host.role.HostProperties;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 

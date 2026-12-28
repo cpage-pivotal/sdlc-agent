@@ -10,6 +10,8 @@ import org.springaicommunity.acp.harness.config.SkillSpec;
 import org.springaicommunity.acp.harness.observation.AcpHarnessObservations;
 import org.tanzu.agent.a2a.server.A2aCallers;
 import org.tanzu.sdlc.host.identity.RunDelegations;
+import org.tanzu.sdlc.host.role.HostProperties;
+import org.tanzu.sdlc.host.role.HostRole;
 import org.tanzu.sdlc.host.run.HostRuns;
 import org.tanzu.sdlc.host.run.RunProperties;
 import org.tanzu.sdlc.host.toolchain.RunToolchains;

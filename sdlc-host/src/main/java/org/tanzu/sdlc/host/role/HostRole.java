@@ -1,4 +1,4 @@
-package org.tanzu.sdlc.host.agents;
+package org.tanzu.sdlc.host.role;
 
 import java.util.List;
 import java.util.Locale;
@@ -36,8 +36,8 @@ public enum HostRole {
 	}
 
 	/**
-	 * Whether the role's agents may only read. {@link RolePools} refuses a configuration
-	 * that would let them write.
+	 * Whether the role's agents may only read. The host doesn't start with a configuration
+	 * that would let them write ({@code RolePools}).
 	 */
 	public boolean readOnly() {
 		return this.readOnly;

@@ -1,4 +1,4 @@
-package org.tanzu.sdlc.host.agents;
+package org.tanzu.sdlc.host.role;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
