@@ -64,7 +64,7 @@ class QuestionPermissionsTests {
 	/** The tools of cloud-foundry-mcp, by whether they change anything (2026-12-26). */
 	@Test
 	void listsNoToolThatChangesSomething() {
-		assertThat(QuestionPermissions.CLOUD_FOUNDRY_READS).hasSize(13)
+		assertThat(GooseQuestionPermissions.CLOUD_FOUNDRY_READS).hasSize(13)
 			.doesNotContain("pushApplicationFromSource", "cloneApp", "scaleApplication", "startApplication",
 					"stopApplication", "restartApplication", "deleteApplication", "bindServiceInstance",
 					"unbindServiceInstance", "deleteServiceInstance", "createRoute", "deleteRoute",
@@ -81,8 +81,8 @@ class QuestionPermissionsTests {
 	}
 
 	private QuestionPermissions permissions() {
-		return new QuestionPermissions(PermissionPolicy.autoApprove(), new ReadOnlyShell(this.workspace),
-				"deployer-session"::equals);
+		return new QuestionPermissions(PermissionPolicy.autoApprove(),
+				new GooseAgentRuntime().questionPermissions(this.workspace), "deployer-session"::equals);
 	}
 
 }

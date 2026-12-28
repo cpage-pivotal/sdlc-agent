@@ -132,6 +132,15 @@ public final class RunTurns {
 	}
 
 	/**
+	 * Whether the named agent loaded a skill in its current session for the run, by the
+	 * session's tool calls rather than the agent's word. False when the host can't tell.
+	 */
+	boolean loaded(Turn turn, String agentName, String skill) {
+		String title = this.pools.skillLoadTitle(skill);
+		return title != null && turn.run().toolCalls(agentName).completed(title);
+	}
+
+	/**
 	 * The agent's session for the run, if it is open. The pool is the run's own, so its
 	 * sessions are the run's; an agent's session name starts with the agent's name.
 	 */

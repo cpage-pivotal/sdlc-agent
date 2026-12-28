@@ -2,11 +2,8 @@ package org.tanzu.sdlc.host.agents;
 
 import io.micrometer.observation.ObservationRegistry;
 import org.springaicommunity.acp.harness.boot.AcpProperties;
-import org.springaicommunity.acp.harness.goose.GooseRuntime;
 import org.springaicommunity.acp.harness.observation.AcpHarnessObservations;
 import org.springaicommunity.acp.harness.observation.MicrometerAcpHarnessObservations;
-import org.springaicommunity.acp.harness.opencode.OpenCodeRuntime;
-import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -14,9 +11,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * The ACP runtimes the pipeline's roles run on, and the harness properties every run's
- * settings start from. {@code roles/<role>.yaml} picks the runtime, whose CLI must be on the
- * path (its supply buildpack, in the manifest).
+ * The runtimes the pipeline's roles run on ({@link AgentRuntime}), and the harness
+ * properties every run's settings start from. {@code roles/<role>.yaml} picks the
+ * runtime, whose CLI must be on the path (its supply buildpack, in the manifest).
  *
  * <p>
  * acp-spring's {@code AcpAutoConfiguration} is excluded (application.yaml) because it
@@ -31,13 +28,13 @@ import org.springframework.context.annotation.Configuration;
 class AgentRuntimes {
 
 	@Bean
-	AcpHarnessRuntime gooseHarnessRuntime() {
-		return new GooseRuntime();
+	AgentRuntime gooseAgentRuntime() {
+		return new GooseAgentRuntime();
 	}
 
 	@Bean
-	AcpHarnessRuntime openCodeHarnessRuntime() {
-		return new OpenCodeRuntime();
+	AgentRuntime openCodeAgentRuntime() {
+		return new OpenCodeAgentRuntime();
 	}
 
 	/** Reports each turn and tool call to Micrometer. */

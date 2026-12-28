@@ -25,7 +25,7 @@ class ReviewerRulesTests {
 		started("1", "load skill · org-standards", AcpSchema.ToolCallStatus.PENDING);
 		updated("1", AcpSchema.ToolCallStatus.COMPLETED);
 
-		assertThatNoException().isThrownBy(() -> ReviewerAgent.requireRules(ReviewKind.STANDARDS, this.toolCalls));
+		assertThatNoException().isThrownBy(() -> requireRules(ReviewKind.STANDARDS));
 	}
 
 	@Test
@@ -34,7 +34,7 @@ class ReviewerRulesTests {
 		started("1", "load skill · org-standards", AcpSchema.ToolCallStatus.PENDING);
 		updated("1", AcpSchema.ToolCallStatus.FAILED);
 
-		assertThatThrownBy(() -> ReviewerAgent.requireRules(ReviewKind.STANDARDS, this.toolCalls))
+		assertThatThrownBy(() -> requireRules(ReviewKind.STANDARDS))
 			.isInstanceOfSatisfying(TaskFailedException.class, ex -> {
 				assertThat(ex.reason().code()).isEqualTo(ReviewerAgent.RULES_NOT_LOADED);
 				assertThat(ex.reason().message()).contains("standards reviewer", "org-standards");
@@ -46,7 +46,7 @@ class ReviewerRulesTests {
 		started("1", "load skill · org-standards", AcpSchema.ToolCallStatus.COMPLETED);
 		started("2", "load skill · org-standards/references/java-spring.md", AcpSchema.ToolCallStatus.COMPLETED);
 
-		assertThatThrownBy(() -> ReviewerAgent.requireRules(ReviewKind.SECURITY, this.toolCalls))
+		assertThatThrownBy(() -> requireRules(ReviewKind.SECURITY))
 			.isInstanceOf(TaskFailedException.class);
 	}
 
@@ -55,8 +55,13 @@ class ReviewerRulesTests {
 		started("1", "load skill · security-review", AcpSchema.ToolCallStatus.COMPLETED);
 		this.toolCalls.clear();
 
-		assertThatThrownBy(() -> ReviewerAgent.requireRules(ReviewKind.SECURITY, this.toolCalls))
+		assertThatThrownBy(() -> requireRules(ReviewKind.SECURITY))
 			.isInstanceOf(TaskFailedException.class);
+	}
+
+	private void requireRules(ReviewKind kind) {
+		String title = new GooseAgentRuntime().skillLoadTitle(ReviewerAgent.skill(kind));
+		ReviewerAgent.requireRules(kind, this.toolCalls.completed(title));
 	}
 
 	private void started(String id, String title, AcpSchema.ToolCallStatus status) {

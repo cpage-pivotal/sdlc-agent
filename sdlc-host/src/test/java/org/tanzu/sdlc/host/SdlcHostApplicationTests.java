@@ -1,7 +1,5 @@
 package org.tanzu.sdlc.host;
 
-import java.util.Map;
-
 import org.a2aproject.sdk.server.agentexecution.AgentExecutor;
 import org.a2aproject.sdk.spec.AgentCard;
 import org.junit.jupiter.api.Test;
@@ -9,7 +7,6 @@ import org.springaicommunity.acp.harness.boot.AcpProperties;
 import org.springaicommunity.acp.harness.client.AcpHarnessClient;
 import org.springaicommunity.acp.harness.observation.AcpHarnessObservations;
 import org.springaicommunity.acp.harness.observation.MicrometerAcpHarnessObservations;
-import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
 import org.tanzu.sdlc.host.agents.CoderAgent;
 import org.tanzu.sdlc.host.agents.RoleAgent;
 
@@ -26,9 +23,7 @@ class SdlcHostApplicationTests {
 	ApplicationContext context;
 
 	@Test
-	void declaresGooseAndOpenCodeAndNoApplicationWideClient() {
-		Map<String, AcpHarnessRuntime> runtimes = context.getBeansOfType(AcpHarnessRuntime.class);
-		assertThat(runtimes.values()).extracting(AcpHarnessRuntime::id).containsExactlyInAnyOrder("goose", "opencode");
+	void declaresNoApplicationWideClient() {
 		assertThat(context.getBeanNamesForType(AcpHarnessClient.class)).isEmpty();
 	}
 

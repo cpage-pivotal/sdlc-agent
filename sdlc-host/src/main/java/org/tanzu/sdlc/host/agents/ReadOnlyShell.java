@@ -33,9 +33,6 @@ final class ReadOnlyShell implements PermissionPolicy {
 
 	private static final Log logger = LogFactory.getLog(ReadOnlyShell.class);
 
-	/** goose's shell tool, as its permission request is titled: {@code shell · <command>}. */
-	static final String SHELL = "shell";
-
 	/** What goose's shell takes, and so all its request's input may hold. */
 	private static final Set<String> SHELL_INPUT = Set.of("command", "timeout_secs");
 
@@ -73,8 +70,7 @@ final class ReadOnlyShell implements PermissionPolicy {
 	/** The command line of a request for goose's shell, or null for any other request. */
 	static @Nullable String shellCommand(AcpSchema.RequestPermissionRequest request, @Nullable String toolName) {
 		AcpSchema.ToolCallUpdate call = request.toolCall();
-		boolean shell = toolName != null && (toolName.equals(SHELL) || toolName.startsWith(SHELL + " · "));
-		if (!shell || call == null || !(call.rawInput() instanceof Map<?, ?> input)
+		if (!GooseTitles.isShell(toolName) || call == null || !(call.rawInput() instanceof Map<?, ?> input)
 				|| !SHELL_INPUT.containsAll(input.keySet())) {
 			return null;
 		}
