@@ -36,23 +36,9 @@
         <spring-ai-agent.version>0.8.1</spring-ai-agent.version>
         <!-- The version spring-ai-agent-a2a-* 0.8.1 is built on -->
         <a2a-java-sdk.version>1.4.0.Final</a2a-java-sdk.version>
-        <spring-ai-acp-harness-client.version>0.10.0-SNAPSHOT</spring-ai-acp-harness-client.version>
+        <spring-ai-acp-harness-client.version>0.10.0</spring-ai-acp-harness-client.version>
         <jgit.version>7.0.1.202505221510-r</jgit.version>
     </properties>
-
-    <repositories>
-        <!-- spring-ai-acp-harness-client 0.10.0 is not released yet. Drop this once it is on Maven Central. -->
-        <repository>
-            <id>central-portal-snapshots</id>
-            <url>https://central.sonatype.com/repository/maven-snapshots/</url>
-            <releases>
-                <enabled>false</enabled>
-            </releases>
-            <snapshots>
-                <enabled>true</enabled>
-            </snapshots>
-        </repository>
-    </repositories>
 
     <dependencyManagement>
         <dependencies>
