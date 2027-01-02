@@ -11,10 +11,11 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientPool;
 import org.springaicommunity.acp.harness.config.AcpHarnessOptions;
+import org.springaicommunity.acp.harness.config.PortableOption;
 import org.springaicommunity.acp.harness.event.AcpHarnessEvent;
-import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime.PortableOption;
+import org.springaicommunity.acp.harness.protocol.SessionOperation;
 import org.springaicommunity.acp.harness.session.AcpHarnessSession;
-import org.springaicommunity.acp.harness.session.AcpHarnessSessions.Operation;
+import org.springaicommunity.acp.harness.session.DefaultAcpHarnessSession;
 import org.tanzu.sdlc.contract.AgentAnswer;
 import org.tanzu.sdlc.contract.AgentAnswer.Outcome;
 import org.tanzu.sdlc.contract.AgentQuestion;
@@ -69,7 +70,7 @@ final class QuestionSessions implements AutoCloseable {
 	 * Asks a copy of the agent's session.
 	 */
 	AgentAnswer inFork(Asking asking, AcpHarnessClientPool pool, AcpHarnessSession source) {
-		if (!pool.sessions().supports(Operation.FORK)) {
+		if (!pool.sessions().supports(SessionOperation.FORK)) {
 			return new AgentAnswer(Outcome.UNAVAILABLE, "This agent's runtime can't copy its session.");
 		}
 		AcpHarnessSession fork = pool.sessions()
@@ -188,10 +189,13 @@ final class QuestionSessions implements AutoCloseable {
 		}
 	}
 
-	/** Waits for a turn that was stopped to be over on the agent. */
+	/**
+	 * Waits for a turn that was stopped to be over on the agent. Only acp-spring's own
+	 * session type says so: its turn is free once the agent has ended the last one.
+	 */
 	private static void windDown(AcpHarnessSession session) {
 		try {
-			if (!session.tryBeginTurn(WIND_DOWN)) {
+			if (!((DefaultAcpHarnessSession) session).tryBeginTurn(WIND_DOWN)) {
 				logger.info("A question's agent is still busy " + WIND_DOWN.toSeconds() + " s after it was stopped");
 			}
 		}

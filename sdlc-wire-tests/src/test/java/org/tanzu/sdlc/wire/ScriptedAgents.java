@@ -12,13 +12,11 @@ import java.util.function.Supplier;
 import com.agentclientprotocol.sdk.json.TypeRef;
 import com.agentclientprotocol.sdk.spec.AcpClientTransport;
 import com.agentclientprotocol.sdk.spec.AcpSchema;
-import org.jspecify.annotations.Nullable;
 import org.springaicommunity.acp.harness.client.AcpHarnessClient;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientFactory;
 import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessLaunchSpec;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
-import org.springaicommunity.acp.harness.runtime.ToolNames;
 import org.springaicommunity.acp.harness.test.ScriptedAcpAgent;
 import org.tanzu.sdlc.host.agents.AgentConnector;
 import reactor.core.publisher.Mono;
@@ -160,11 +158,6 @@ final class ScriptedAgents implements AgentConnector {
 		@Override
 		public AcpHarnessLaunchSpec launch(AcpHarnessSettings settings) {
 			throw new UnsupportedOperationException("The scripted agent is already running");
-		}
-
-		@Override
-		public @Nullable String toolNameOf(AcpSchema.@Nullable ToolCallUpdate toolCall) {
-			return ToolNames.fromRawInput(toolCall);
 		}
 
 	}

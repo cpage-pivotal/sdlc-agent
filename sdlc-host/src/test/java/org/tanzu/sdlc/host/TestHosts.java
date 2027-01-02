@@ -10,17 +10,14 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
-import com.agentclientprotocol.sdk.spec.AcpSchema;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.transport.URIish;
-import org.jspecify.annotations.Nullable;
 import org.springaicommunity.acp.harness.client.AcpHarnessClientFactory;
 import org.springaicommunity.acp.harness.config.AcpHarnessSettings;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessLaunchSpec;
 import org.springaicommunity.acp.harness.runtime.AcpHarnessRuntime;
-import org.springaicommunity.acp.harness.runtime.ToolNames;
 import org.springaicommunity.acp.harness.test.ScriptedAcpAgent;
 import org.tanzu.sdlc.host.agents.AgentConnector;
 
@@ -136,11 +133,6 @@ public final class TestHosts {
 		@Override
 		public AcpHarnessLaunchSpec launch(AcpHarnessSettings settings) {
 			throw new UnsupportedOperationException("The scripted agent is already running");
-		}
-
-		@Override
-		public @Nullable String toolNameOf(AcpSchema.@Nullable ToolCallUpdate toolCall) {
-			return ToolNames.fromRawInput(toolCall);
 		}
 
 	}

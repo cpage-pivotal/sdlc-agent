@@ -36,6 +36,16 @@ class ReadOnlyShellTests {
 	}
 
 	@Test
+	void theShellIsKnownByItsNameAsWellAsByItsTitle() {
+		assertThat(decide("shell · ls", "shell", Map.of("command", "ls")))
+			.isEqualTo(AcpSchema.PermissionOptionKind.ALLOW_ONCE);
+		assertThat(decide("shell · rm -rf src", "shell", Map.of("command", "rm -rf src")))
+			.isEqualTo(AcpSchema.PermissionOptionKind.REJECT_ONCE);
+		assertThat(decide("shell · ls", "write", Map.of("command", "ls")))
+			.isEqualTo(AcpSchema.PermissionOptionKind.REJECT_ONCE);
+	}
+
+	@Test
 	void anyOtherCommandIsRefusedOnceSoTheNextIsStillAsked() {
 		assertThat(decide("shell · rm -rf src", Map.of("command", "rm -rf src")))
 			.isEqualTo(AcpSchema.PermissionOptionKind.REJECT_ONCE);
@@ -63,13 +73,17 @@ class ReadOnlyShellTests {
 			.isEqualTo(AcpSchema.PermissionOptionKind.REJECT_ONCE);
 	}
 
+	/** A subagent's request, which goose's runtime can name only by its title. */
 	private AcpSchema.PermissionOptionKind decide(String title, Map<String, Object> input) {
+		return decide(title, title, input);
+	}
+
+	private AcpSchema.PermissionOptionKind decide(String title, String toolName, Map<String, Object> input) {
 		AcpSchema.ToolCallUpdate call = new AcpSchema.ToolCallUpdate("call-1", title, null, null,
 				AcpSchema.ToolCallStatus.PENDING, null, null, input, null, null);
 		AcpSchema.RequestPermissionRequest request = new AcpSchema.RequestPermissionRequest("session-1", call,
 				GOOSE_OPTIONS);
-		// goose's runtime names the tool by the request's title, as its input has no name
-		AcpSchema.PermissionOption decision = new ReadOnlyShell(this.clone).decide(request, title);
+		AcpSchema.PermissionOption decision = new ReadOnlyShell(this.clone).decide(request, toolName);
 		return (decision != null) ? decision.kind() : null;
 	}
 
